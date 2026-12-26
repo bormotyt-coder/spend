@@ -19,6 +19,8 @@
   let period = null;                              // start date of the period on screen
   let filter = null;
   let editing = null;
+  let tab = 'today';
+  let planView = null;
 
   // ── Dates (local time, not UTC) ────────────────────────────
   function localDate(d) {
@@ -82,7 +84,9 @@
     if (t.amount === null && ['expense', 'income', 'refund'].includes(t.kind)) t.kind = 'review';
     t.currency = t.currency || settings.currency;
     t.value = inHome(t.amount, t.currency);
-    t.category = e.category ?? P.categorize(t.merchant, settings.rules, row.raw_text);
+    t.category = e.category
+      ?? L.matchCommitment(settings, `${t.merchant} ${row.raw_text || ''}`, t.value)
+      ?? P.categorize(t.merchant, settings.rules, row.raw_text);
     if (!CATS[t.category]) t.category = 'other';
     return t;
   }
@@ -125,8 +129,8 @@
   function renderHero(inPeriod, current) {
     const home = settings.currency;
     const state = current ? L.today(inPeriod, settings, today()) : null;
-    const pot = L.pot(settings);
-    const charged = L.charge(inPeriod, settings).total;
+    const pot = L.pot(settings, period);
+    const { total: charged, overruns } = L.charge(inPeriod, L.asides(settings, period));
     const spent = sum(inPeriod.filter(t => t.kind === 'expense' && t.value !== null));
     let label = 'Spent', big = money(spent, home), message = '', bad = false, detail = '';
 
@@ -148,7 +152,7 @@
       detail = `${whole(Math.max(0, state.leftInPeriod))} of ${whole(state.pot)} left · ${state.daysLeft} day${state.daysLeft === 1 ? '' : 's'} to payday`;
     } else if (pot !== null && pot <= 0) {
       bad = true;
-      message = 'Bills and savings eat your whole salary. Fix the plan under ⚙︎.';
+      message = 'Bills, debts and savings eat your whole salary. Check the Plan tab.';
     } else if (pot !== null) {
       message = charged > pot
         ? `Over the pot by ${whole(Math.ceil(charged - pot))}.`
@@ -169,7 +173,7 @@
       $('budget-text').textContent = detail;
     }
 
-    const lines = L.charge(inPeriod, settings).overruns
+    const lines = overruns
       .map(o => `${o.label} ran ${money(o.amount, home)} over what you set aside. It comes out of your daily money.`);
     const uncounted = inPeriod.filter(t => t.kind === 'expense' && t.value === null);
     if (uncounted.length) {
@@ -211,6 +215,36 @@
     }));
   }
 
+  // ── Coming up ──────────────────────────────────────────────
+  function renderUpcoming(current) {
+    const home = settings.currency;
+    const next = current ? L.upcoming(settings, today(), 30) : [];
+    $('upcoming-card').hidden = !next.length;
+    if (!next.length) return;
+    const payday = L.shiftPeriod(period, 1);
+    const due = next.filter(u => u.date < payday).reduce((a, u) => a + u.amount, 0);
+    $('upcoming-summary').textContent = due
+      ? `${money(due, home)} due before payday, already set aside.` : 'Nothing more due before payday.';
+    $('upcoming').replaceChildren(...next.slice(0, 5).map(u => {
+      const li = el('li', 'due');
+      const left = el('span', 'row-main');
+      left.append(el('span', 'row-title', u.name),
+        el('span', 'muted', `${dayName(u.date)}${u.date < payday ? '' : ' · after payday'}`));
+      li.append(left, el('span', 'row-amt', money(u.amount, home)));
+      return li;
+    }));
+  }
+
+  function showTab(next) {
+    tab = next;
+    $('today-view').hidden = tab !== 'today';
+    $('plan-view').hidden = tab !== 'plan';
+    for (const id of ['today', 'plan']) $(`tab-${id}`).setAttribute('aria-selected', String(tab === id));
+    for (const node of [$('prev'), $('next'), document.querySelector('.actions')]) node.hidden = tab !== 'today';
+    render();
+    window.scrollTo(0, 0);
+  }
+
   // ── Render ─────────────────────────────────────────────────
   function render() {
     const all = transactions();
@@ -223,10 +257,12 @@
     const mine = inPeriod.filter(t => t.kind === 'expense' && t.value !== null);
     const total = sum(mine);
 
-    $('period-label').textContent = periodName(period);
+    $('period-label').textContent = tab === 'plan' ? 'Your plan' : periodName(period);
     $('next').disabled = current;
     renderHero(inPeriod, current);
     renderWatch(all, inPeriod, current);
+    renderUpcoming(current);
+    planView.render();
 
     // Needs a look: every month, so nothing gets lost.
     const review = all.filter(t => t.kind === 'review');
@@ -472,7 +508,6 @@
   });
 
   // ── Settings ───────────────────────────────────────────────
-  const prefs = $('prefs-form');
   const auth = $('auth-form');
 
   function showAccount() {
@@ -486,60 +521,14 @@
     }
   }
 
-  // Blank counts as zero; anything that isn't a number is an error (null).
-  function optionalAmount(input, currency) {
-    const raw = input.value.trim();
-    if (!raw || /^0+([.,]0+)?$/.test(raw)) return 0;
-    return amountFrom(raw, currency);
-  }
-  function readPlan() {
-    const currency = prefs.currency.value.trim().toUpperCase() || 'AED';
-    const payday = Number(prefs.payday.value);
-    const salary = optionalAmount(prefs.salary, currency);
-    const savings = optionalAmount(prefs.savings, currency);
-    const fixed = Object.fromEntries(L.FIXED.map(([id]) => [id, optionalAmount(prefs[id], currency)]));
-    if (!/^[A-Z]{3}$/.test(currency)) return { error: 'Currency is a 3-letter code, like AED.' };
-    if (!Number.isInteger(payday) || payday < 1 || payday > 28) return { error: 'Payday is a day from 1 to 28.' };
-    if ([salary, savings, ...Object.values(fixed)].includes(null)) return { error: 'Amounts must be numbers.' };
-    return { currency, payday, salary: salary || null, savings, fixed };
-  }
-  function previewPlan() {
-    const plan = readPlan();
-    const pot = plan.error ? null : L.pot(plan);
-    $('plan-preview').textContent = pot === null ? 'Enter your salary to get a daily number.'
-      : pot > 0 ? `${whole(pot, plan.currency)} to spend each period, about ${whole(pot / 30, plan.currency)} a day.`
-        : '⚠ Nothing left after bills and savings.';
-  }
-  prefs.addEventListener('input', previewPlan);
-
-  function openSettings() {
-    prefs.salary.value = settings.salary || '';
-    prefs.savings.value = settings.savings || '';
-    for (const [id] of L.FIXED) prefs[id].value = (settings.fixed || {})[id] || '';
-    prefs.payday.value = settings.payday;
-    prefs.currency.value = settings.currency;
+  $('open-settings').addEventListener('click', () => {
     $('settings-err').textContent = '';
-    previewPlan();
     showAccount();
     $('settings-dlg').showModal();
-  }
-  $('open-settings').addEventListener('click', openSettings);
-  $('setup-plan').addEventListener('click', openSettings);
-
-  prefs.addEventListener('submit', async (ev) => {
-    ev.preventDefault();
-    const plan = readPlan();
-    if (plan.error) { $('settings-err').textContent = plan.error; return; }
-    try {
-      settings = Object.assign({}, settings, plan);
-      await S.saveSettings(settings);
-      $('settings-err').textContent = '';
-      render();
-      toast('Saved');
-    } catch (e) {
-      $('settings-err').textContent = e.message;
-    }
   });
+  $('setup-plan').addEventListener('click', () => showTab('plan'));
+  $('tab-today').addEventListener('click', () => showTab('today'));
+  $('tab-plan').addEventListener('click', () => showTab('plan'));
 
   async function authenticate(signUp) {
     if (!auth.reportValidity()) return;
@@ -609,6 +598,16 @@
   });
 
   // ── Boot ───────────────────────────────────────────────────
+  planView = window.SpendPlanView({
+    L, el, money, whole, amountFrom, today, toast,
+    settings: () => settings,
+    async save(next) {
+      const before = settings;
+      settings = next;
+      try { await S.saveSettings(next); } catch (e) { settings = before; throw e; }
+      render();
+    },
+  });
   form.category.append(...P.CATEGORIES.map(([id, name]) => new Option(name, id)));
   for (const b of document.querySelectorAll('[data-close]')) b.addEventListener('click', () => b.closest('dialog').close());
   $('prev').addEventListener('click', () => { period = L.shiftPeriod(period, -1); render(); });

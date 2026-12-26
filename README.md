@@ -4,11 +4,15 @@ A spending tracker for iPhone, fed by bank text messages.
 
 ## What it shows
 
-- **Safe to spend today:** salary − savings − fixed bills, divided by the days
+- **Safe to spend today:** salary minus everything reserved, divided by the days
   left to payday (the 20th by default). Unspent money spreads over the rest of
   the period.
-- **Fixed bills** (loans, utilities, subscriptions, money home) don't touch the
-  daily number unless they exceed what you set aside.
+- **Plan tab:** salary and bills, loans and instalment plans (what's left, when
+  each ends), subscriptions with renewal dates, and savings goals.
+- **Reserved money** (savings, debt payments, subscriptions, utilities, money
+  home, goals) doesn't touch the daily number unless a charge exceeds it.
+- **Coming up:** payments due in the next 30 days.
+- Debt payments are assumed paid once their date passes.
 - **Watch list:** food delivery and nights out, against the last pay period.
 - Credit card purchases count when made; paying the card bill is ignored.
 - Default currency AED. USD is converted at the peg (3.6725).
@@ -23,7 +27,7 @@ A spending tracker for iPhone, fed by bank text messages.
    On GitHub's free plan the repository has to be public for this.
 3. **Install:** open that address in Safari → Share → Add to Home Screen.
 4. **Sign in** inside the installed app (⚙︎), creating your account, and
-   enter your salary and set-aside amounts under **Your plan**. To make the
+   enter your salary, debts and subscriptions on the **Plan** tab. To make the
    first daily number accurate, paste the bank texts since your last payday.
 5. **Automate:** ⚙︎ → Create Shortcut key, then follow the steps shown there.
 

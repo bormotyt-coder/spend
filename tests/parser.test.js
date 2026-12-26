@@ -72,6 +72,16 @@ test('credit card bill payments are not spending', () => {
   ]) is(t, { kind: 'ignored', reason: 'Card bill payment', amount: 3200.5 });
 });
 
+test('instalment notices and savings transfers are not spending', () => {
+  is('Your purchase of AED 3,000.00 has been converted into 6 monthly instalments', { kind: 'ignored', reason: 'Instalment plan notice' });
+  is('AED 1,000.00 transferred to your Savings account ending 2222', { kind: 'ignored', reason: 'Moved to savings' });
+  is('AED 1,000.00 transferred to Sam', { kind: 'expense' });
+});
+
+test('instalment providers count as debts', () => {
+  for (const m of ['TABBY', 'Tamara', 'Postpay']) assert.strictEqual(P.categorize(m, {}), 'loans', m);
+});
+
 test('purchases made with a credit card still count', () => {
   is('Payment of AED 45.00 to Talabat using your Credit Card', { kind: 'expense', amount: 45 });
   is('AED 45.00 debited for Credit Card purchase at Zara', { kind: 'expense' });

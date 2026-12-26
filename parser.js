@@ -48,6 +48,12 @@
     /\breceived\b(?:[^.]|\.\d){0,20}?\bpayment\b(?:[^.]|\.\d){0,60}?\bcredit\s*card\b/i,
   ];
 
+  // Not spending: the purchase already counted, or the money is still yours.
+  const NOT_SPENDING = [
+    ['Instalment plan notice', /\bconverted\s+(in)?to\b(?:[^.]|\.\d){0,40}?\b(install?ments?|epp)\b/i],
+    ['Moved to savings', /\btransfer(red)?\b(?:[^.]|\.\d){0,60}?\b(to|into)\s+(your\s+|my\s+)?sav(ings?|er)\b/i],
+  ];
+
   function toNumber(raw, currency) {
     let s = raw.replace(/[\s\u00a0\u202f]/g, '').replace(/[.,]+$/, '');
     const lastDot = s.lastIndexOf('.');
@@ -125,6 +131,8 @@
     if (!REFUND_RE.test(t) && CARD_BILL.some(re => re.test(t))) {
       return result('ignored', Object.assign({ reason: 'Card bill payment' }, found));
     }
+    const notSpending = NOT_SPENDING.find(([, re]) => re.test(t));
+    if (notSpending) return result('ignored', Object.assign({ reason: notSpending[0] }, found));
     let kind = null;
     if (REFUND_RE.test(t)) kind = 'refund';
     else if (IN_RE.test(t) && !STRONG_OUT_RE.test(t)) kind = 'income';
@@ -140,7 +148,7 @@
     ['delivery', 'Food delivery'], ['fun', 'Nights out & fun'], ['dining', 'Eating out'],
     ['groceries', 'Groceries'], ['transport', 'Transport'], ['shopping', 'Shopping'],
     ['travel', 'Travel'], ['health', 'Health'], ['home', 'Home & rent'],
-    ['loans', 'Loans'], ['bills', 'Utilities & phone'], ['subs', 'Subscriptions & gym'],
+    ['loans', 'Debts & instalments'], ['bills', 'Utilities & phone'], ['subs', 'Subscriptions & gym'],
     ['family', 'Money home'], ['cash', 'Cash'], ['transfer', 'Transfers'], ['other', 'Other'],
   ];
 
@@ -148,7 +156,7 @@
   const KEYWORDS = [
     ['cash', /\b(atm|cash\s+withdrawal)\b|снятие/i],
     ['delivery', /talabat|deliveroo|uber\s?\*?\s?eats|careem\s?\*?\s?food|noon\s?\*?\s?food|zomato|doordash|wolt|swiggy|eat\s?easy/i],
-    ['loans', /\b(loan|emi|mortgage)\b/i],
+    ['loans', /\b(loan|emi|mortgage|install?ments?|tabby|tamara|postpay|spotii)\b/i],
     ['subs', /netflix|spotify|youtube|disney|anghami|shahid|\bosn|apple\.com|itunes|icloud|google\s?\*?\s?(play|one)|\bgym\b|fitness/i],
     ['family', /remittance|western\s?union|al\s?ansari|lulu\s?exchange|\bexchange\b|\bwise\b|remitly/i],
     ['dining', /restaurant|cafe|café|coffee|starbucks|costa|mcdonald|kfc|burger|pizza|shawarma|bakery|ресторан|кафе/i],

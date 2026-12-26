@@ -57,7 +57,7 @@
     check(await sb.from('spend_entries').delete().eq('id', id));
   }
 
-  const DEFAULTS = { currency: 'AED', payday: 20, salary: null, savings: null, fixed: {}, rules: {} };
+  const DEFAULTS = { currency: 'AED', payday: 20, salary: null, savings: null, fixed: {}, rules: {}, debts: [], subs: [], goals: [] };
 
   async function saved() {
     if (!user) return read(L_SETTINGS, {});
@@ -82,7 +82,14 @@
     const local = read(L_SETTINGS, null);
     if (local) {
       const cloud = await saved();                 // the account's values win
-      await saveSettings(Object.assign({}, local, cloud, { rules: Object.assign({}, local.rules, cloud.rules) }));
+      const both = (key) => {                      // lists keep entries from both sides
+        const have = new Set((cloud[key] || []).map(x => x.id));
+        return [...(cloud[key] || []), ...(local[key] || []).filter(x => !have.has(x.id))];
+      };
+      await saveSettings(Object.assign({}, local, cloud, {
+        rules: Object.assign({}, local.rules, cloud.rules),
+        debts: both('debts'), subs: both('subs'), goals: both('goals'),
+      }));
       localStorage.removeItem(L_SETTINGS);
     }
     return rows.length;

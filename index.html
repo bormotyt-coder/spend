@@ -24,7 +24,13 @@
 </header>
 
 <main>
+  <div class="tabs" role="tablist">
+    <button type="button" role="tab" id="tab-today" aria-selected="true">Today</button>
+    <button type="button" role="tab" id="tab-plan" aria-selected="false">Plan</button>
+  </div>
   <p class="banner" id="banner" hidden></p>
+
+  <div id="today-view">
 
   <section class="card hero">
     <div class="label" id="hero-label">Spent</div>
@@ -44,6 +50,12 @@
   </section>
 
   <section class="tiles" id="watch" aria-label="Watch list"></section>
+
+  <section class="card" id="upcoming-card" hidden>
+    <h2>Coming up</h2>
+    <div class="muted" id="upcoming-summary"></div>
+    <ul class="rows" id="upcoming"></ul>
+  </section>
 
   <section class="card" id="cats-card" hidden>
     <h2>By category</h2>
@@ -67,7 +79,89 @@
     <summary id="ignored-summary"></summary>
     <ul class="rows" id="ignored"></ul>
   </details>
+  </div>
+
+  <div id="plan-view" hidden>
+    <section class="card" id="period-card">
+      <h2>This pay period</h2>
+      <div id="breakdown"></div>
+    </section>
+
+    <section class="card">
+      <h2>Debts &amp; instalments</h2>
+      <p class="muted" id="debt-summary"></p>
+      <ul class="rows" id="debts"></ul>
+      <button type="button" class="btn wide" data-add="debt">Add debt or instalment</button>
+    </section>
+
+    <section class="card">
+      <h2>Subscriptions</h2>
+      <p class="muted" id="sub-summary"></p>
+      <ul class="rows" id="subs"></ul>
+      <button type="button" class="btn wide" data-add="sub">Add subscription</button>
+    </section>
+
+    <section class="card">
+      <h2>Savings goals</h2>
+      <p class="muted" id="goal-summary"></p>
+      <ul class="rows" id="goals"></ul>
+      <button type="button" class="btn wide" data-add="goal">Add savings goal</button>
+    </section>
+
+    <section class="card" id="salary-card">
+      <h2>Salary &amp; bills</h2>
+      <form id="prefs-form">
+        <label>Monthly salary<input name="salary" type="text" inputmode="decimal" autocomplete="off"></label>
+        <label>Save each month, besides goals<input name="savings" type="text" inputmode="decimal" autocomplete="off" placeholder="0"></label>
+        <div class="pair">
+          <label>Utilities &amp; phone<input name="bills" type="text" inputmode="decimal" autocomplete="off" placeholder="0"></label>
+          <label>Money home<input name="family" type="text" inputmode="decimal" autocomplete="off" placeholder="0"></label>
+        </div>
+        <div class="pair">
+          <label>Payday<input name="payday" type="number" inputmode="numeric" min="1" max="28" required></label>
+          <label class="narrow">Currency<input name="currency" maxlength="3" autocapitalize="characters" autocomplete="off"></label>
+        </div>
+        <p class="err" id="plan-err" role="alert"></p>
+        <button type="submit" class="btn primary wide">Save</button>
+      </form>
+    </section>
+  </div>
 </main>
+
+<dialog id="item-dlg">
+  <form method="dialog" id="item-form" novalidate>
+    <h2 id="item-title"></h2>
+    <label>Name<input name="name" autocomplete="off" maxlength="40"></label>
+    <label data-for="debt">Type<select name="type">
+      <option value="loan">Bank loan</option>
+      <option value="bnpl">Buy now, pay later</option>
+      <option value="card">Card instalment</option>
+    </select></label>
+    <div class="pair" data-for="debt sub">
+      <label>Each payment<input name="amount" type="text" inputmode="decimal" autocomplete="off"></label>
+      <label>How often<select name="every"></select></label>
+    </div>
+    <div class="pair" data-for="debt sub">
+      <label><span id="next-label">Next payment date</span><input name="next" type="date"></label>
+      <label data-for="debt">Payments left<input name="count" type="number" inputmode="numeric" min="1" max="480"></label>
+    </div>
+    <p class="muted" data-for="debt">Count the payment on that date. If this pay period's payment already left your account, enter its date so it stays set aside.</p>
+    <p class="muted" data-for="debt">For a card instalment, set the original full purchase to Ignore if it's in your transactions, so it isn't counted twice.</p>
+    <label data-for="debt sub">Word in the bank text (optional)<input name="match" autocomplete="off" maxlength="40" placeholder="Uses the name"></label>
+    <label data-for="goal">Target<input name="target" type="text" inputmode="decimal" autocomplete="off"></label>
+    <div class="pair" data-for="goal">
+      <label>Already saved<input name="saved" type="text" inputmode="decimal" autocomplete="off" placeholder="0"></label>
+      <label>Needed by<input name="by" type="date"></label>
+    </div>
+    <label data-for="goal" data-edit="1">Put in more now<input name="add" type="text" inputmode="decimal" autocomplete="off"></label>
+    <p class="err" id="item-err" role="alert"></p>
+    <div class="buttons">
+      <button type="button" class="btn danger" id="item-delete">Delete</button>
+      <button type="button" class="btn" data-close>Cancel</button>
+      <button type="submit" class="btn primary">Save</button>
+    </div>
+  </form>
+</dialog>
 
 <nav class="actions">
   <button type="button" class="btn" id="open-paste">Paste bank text</button>
@@ -121,27 +215,6 @@
 <dialog id="settings-dlg">
   <h2>Settings</h2>
 
-  <form id="prefs-form">
-    <h3>Your plan</h3>
-    <label>Monthly salary<input name="salary" type="text" inputmode="decimal" autocomplete="off"></label>
-    <label>Save each month<input name="savings" type="text" inputmode="decimal" autocomplete="off" placeholder="0"></label>
-    <p class="muted">Set aside for fixed bills. Charges up to these amounts don't shrink your daily number.</p>
-    <div class="pair">
-      <label>Loans<input name="loans" type="text" inputmode="decimal" autocomplete="off" placeholder="0"></label>
-      <label>Utilities &amp; phone<input name="bills" type="text" inputmode="decimal" autocomplete="off" placeholder="0"></label>
-    </div>
-    <div class="pair">
-      <label>Subscriptions &amp; gym<input name="subs" type="text" inputmode="decimal" autocomplete="off" placeholder="0"></label>
-      <label>Money home<input name="family" type="text" inputmode="decimal" autocomplete="off" placeholder="0"></label>
-    </div>
-    <div class="pair">
-      <label>Payday<input name="payday" type="number" inputmode="numeric" min="1" max="28" required></label>
-      <label class="narrow">Currency<input name="currency" maxlength="3" autocapitalize="characters" autocomplete="off"></label>
-    </div>
-    <p id="plan-preview"></p>
-    <button type="submit" class="btn">Save plan</button>
-  </form>
-
   <h3>Account</h3>
   <form id="auth-form">
     <p class="muted">Sign in to sync and to receive bank texts automatically.</p>
@@ -190,6 +263,7 @@
 <script src="parser.js"></script>
 <script src="plan.js"></script>
 <script src="store.js"></script>
+<script src="planview.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

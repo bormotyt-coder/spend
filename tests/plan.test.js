@@ -10,7 +10,13 @@ function test(name, fn) {
   catch (e) { console.error('  ✗ ' + name + '\n    ' + (e.stack || e).split('\n').slice(0, 4).join('\n    ')); process.exitCode = 1; }
 }
 
-const plan = { payday: 20, salary: 10000, savings: 2000, fixed: { loans: 1500, bills: 500, subs: 200, family: 0 } };
+const START = '2026-12-20';                       // period 20 Dec – 19 Jan
+const plan = {
+  payday: 20, salary: 10000, savings: 1000, fixed: { bills: 500, family: 0 },
+  debts: [{ name: 'Car loan', amount: 1500, every: 'month', next: '2027-01-01', count: 10 }],
+  subs: [{ name: 'Netflix', amount: 50, every: 'month', next: '2026-03-05' }],
+  goals: [],
+};
 const spend = (date, value, category = 'other', kind = 'expense') => ({ date, value, category, kind });
 
 test('periods run payday to payday, across years', () => {
@@ -21,29 +27,66 @@ test('periods run payday to payday, across years', () => {
   assert.strictEqual(L.shiftPeriod('2027-01-20', -1), '2026-12-20');
 });
 
-test('pot is salary less savings and fixed bills', () => {
-  assert.strictEqual(L.pot(plan), 5800);
-  assert.strictEqual(L.pot({ payday: 20 }), null);
+test('monthly dates keep their day and clamp in short months', () => {
+  assert.deepStrictEqual(L.occurrences({ next: '2027-01-31', every: 'month', count: 3 }, '2027-01-01', '2028-01-01'),
+    ['2027-01-31', '2027-02-28', '2027-03-31']);
+});
+
+test('pay-later can fall twice or three times in one period', () => {
+  const bnpl = { next: '2026-12-21', every: '2weeks', count: 4 };
+  assert.deepStrictEqual(L.occurrences(bnpl, START, '2027-01-20'), ['2026-12-21', '2027-01-04', '2027-01-18']);
+  assert.deepStrictEqual(L.occurrences(bnpl, '2027-01-20', '2027-02-20'), ['2027-02-01']);
+});
+
+test('debts stop after their last payment; subscriptions repeat both ways', () => {
+  assert.deepStrictEqual(L.occurrences(plan.debts[0], '2027-11-01', '2027-12-01'), []);
+  assert.deepStrictEqual(L.occurrences(plan.subs[0], START, '2027-01-20'), ['2027-01-05']);
+  const yearly = { next: '2025-01-10', every: 'year' };
+  assert.deepStrictEqual(L.occurrences(yearly, START, '2027-01-20'), ['2027-01-10']);
+  assert.deepStrictEqual(L.occurrences(yearly, '2027-01-20', '2027-02-20'), []);
+});
+
+test('debt status: what is left and when it ends', () => {
+  const s = L.debtStatus(plan.debts[0], '2027-02-15');
+  assert.deepStrictEqual(s, { left: 8, remaining: 12000, nextDue: '2027-03-01', end: '2027-10-01' });
+});
+
+test('a goal takes an even share of what is missing', () => {
+  const goal = { target: 6000, saved: 1000, by: '2027-05-01', deposits: [] };
+  // Paydays on or before 1 May: Dec (current), Jan, Feb, Mar, Apr.
+  assert.strictEqual(L.goalAside(goal, START), 1000);
+  goal.deposits = [{ date: '2026-12-25', amount: 1000 }];
+  assert.strictEqual(L.goalAside(goal, START), 1000, 'ticking it off does not change this period');
+  assert.strictEqual(L.goalAside(goal, '2027-01-20'), 1000);
+  goal.deposits[0].amount = 3000;
+  assert.strictEqual(L.goalAside(goal, START), 3000, 'putting in more reserves more now');
+  assert.strictEqual(L.goalAside(goal, '2027-01-20'), 500);
+  assert.strictEqual(L.goalAside(goal, '2027-05-20'), 0, 'date passed');
+  assert.strictEqual(L.goalSaved(goal), 4000);
+});
+
+test('pot is salary less savings, bills, debts, subscriptions and goals', () => {
+  assert.strictEqual(L.pot(plan, START), 10000 - 1000 - 500 - 1500 - 50);
+  const withGoal = { ...plan, goals: [{ target: 500, saved: 0, by: '2027-01-15' }] };
+  assert.strictEqual(L.pot(withGoal, START), L.pot(plan, START) - 500);
+  assert.strictEqual(L.pot({ payday: 20 }, START), null);
 });
 
 test('daily amount covers today through the day before payday', () => {
-  const s = L.today([], plan, '2027-01-10');
+  const simple = { payday: 20, salary: 5800 };
+  const s = L.today([], simple, '2027-01-10');
   assert.strictEqual(s.daysLeft, 10);
   assert.strictEqual(s.daily, 580);
-  assert.strictEqual(L.today([], plan, '2027-01-19').daysLeft, 1);
-  assert.strictEqual(L.today([], plan, '2027-01-19').tomorrow, null);
+  assert.strictEqual(L.today([], simple, '2027-01-19').daysLeft, 1);
+  assert.strictEqual(L.today([], simple, '2027-01-19').tomorrow, null);
+  const later = L.today([spend('2027-01-02', 800), spend('2027-01-10', 100)], simple, '2027-01-10');
+  assert.strictEqual(later.daily, 500);
+  assert.strictEqual(later.leftToday, 400);
+  assert.strictEqual(Math.round(later.tomorrow), 544);
 });
 
-test('today’s spending comes off today; earlier spending spreads', () => {
-  const s = L.today([spend('2027-01-02', 800), spend('2027-01-10', 100)], plan, '2027-01-10');
-  assert.strictEqual(s.daily, 500);
-  assert.strictEqual(s.spentToday, 100);
-  assert.strictEqual(s.leftToday, 400);
-  assert.strictEqual(Math.round(s.tomorrow), 544);
-});
-
-test('set-aside bills leave the daily number alone, overruns do not', () => {
-  const ok = L.today([spend('2027-01-10', 450, 'bills')], plan, '2027-01-10');
+test('reserved payments leave the daily number alone, overruns do not', () => {
+  const ok = L.today([spend('2027-01-01', 1500, 'loans'), spend('2027-01-05', 50, 'subs')], plan, '2027-01-05');
   assert.strictEqual(ok.spentToday, 0);
   assert.strictEqual(ok.overruns.length, 0);
   const over = L.today([spend('2027-01-05', 450, 'bills'), spend('2027-01-10', 150, 'bills')], plan, '2027-01-10');
@@ -51,7 +94,7 @@ test('set-aside bills leave the daily number alone, overruns do not', () => {
   assert.deepStrictEqual(over.overruns, [{ id: 'bills', label: 'Utilities & phone', amount: 100 }]);
 });
 
-test('a fixed category with nothing set aside counts as spending', () => {
+test('a fixed category with nothing reserved counts as spending', () => {
   assert.strictEqual(L.today([spend('2027-01-10', 300, 'family')], plan, '2027-01-10').spentToday, 300);
 });
 
@@ -61,6 +104,18 @@ test('refunds give money back; salary and ignored entries do not', () => {
     spend('2027-01-10', 9000, 'other', 'income'), spend('2027-01-10', 900, 'other', 'ignored'),
   ], plan, '2027-01-10');
   assert.strictEqual(s.spentToday, 150);
+});
+
+test('bank texts match a debt or subscription by name and amount', () => {
+  assert.strictEqual(L.matchCommitment(plan, 'AED 1,500 debited CAR LOAN', 1500), 'loans');
+  assert.strictEqual(L.matchCommitment(plan, 'Netflix.com', 51.4), 'subs');
+  assert.strictEqual(L.matchCommitment(plan, 'Netflix gift card at Carrefour', 500), null);
+  assert.strictEqual(L.matchCommitment({ subs: [{ name: 'Gym', match: 'FitCo', amount: 200 }] }, 'FITCO LLC', 200), 'subs');
+});
+
+test('upcoming lists payments soonest first', () => {
+  assert.deepStrictEqual(L.upcoming(plan, '2026-12-26', 30).map(u => [u.date, u.name]),
+    [['2027-01-01', 'Car loan'], ['2027-01-05', 'Netflix']]);
 });
 
 console.log(`\n${passed} passed${process.exitCode ? ', some FAILED' : ''}`);

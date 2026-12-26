@@ -44,6 +44,20 @@ h3 { font-size: 13px; color: var(--muted); margin: 16px 0 4px; }
 #setup-plan { width: 100%; margin-top: 12px; }
 #subtotals:not(:empty) { margin-top: 6px; }
 
+.tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; background: var(--line); border-radius: 12px; padding: 3px; margin-bottom: 12px; }
+.tabs button { min-height: 36px; border: 0; border-radius: 9px; background: none; font-weight: 600; }
+.tabs button[aria-selected="true"] { background: var(--surface); }
+.btn.wide { width: 100%; margin-top: 8px; }
+#plan-view p.muted { margin: 0 0 4px; }
+#plan-view .row-title { white-space: normal; }
+.sums { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; margin: 0; }
+.sums dt { color: var(--muted); }
+.sums dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.sums .sum-total { color: var(--ink); font-weight: 650; border-top: 1px solid var(--line); padding-top: 8px; }
+.sums dd.sum-total.bad { color: var(--critical); }
+.goal-line { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding-bottom: 10px; }
+.due { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 0; }
+
 .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
 .tile { display: flex; flex-direction: column; gap: 2px; align-items: flex-start; min-width: 0; text-align: left; background: var(--surface); border: 2px solid transparent; border-radius: 16px; padding: 12px 14px; }
 .tile[aria-pressed="true"] { border-color: var(--series); }

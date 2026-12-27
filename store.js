@@ -42,13 +42,12 @@
   }
 
   const filled = (entry) => Object.assign({ id: uuid(), raw_text: null, edits: {}, received_at: new Date().toISOString() }, entry);
-  async function addMany(entries) {
-    const rows = entries.map(filled);
-    if (!user) { write(L_ENTRIES, [...rows, ...read(L_ENTRIES, [])]); return rows.map(r => r.id); }
-    for (let i = 0; i < rows.length; i += 200) check(await sb.from('spend_entries').insert(rows.slice(i, i + 200)));
-    return rows.map(r => r.id);
+  async function add(entry) {
+    const row = filled(entry);
+    if (!user) write(L_ENTRIES, [row, ...read(L_ENTRIES, [])]);
+    else check(await sb.from('spend_entries').insert(row));
+    return row.id;
   }
-  const add = async (entry) => (await addMany([entry]))[0];
 
   async function update(id, patch) {
     if (!user) { write(L_ENTRIES, read(L_ENTRIES, []).map(e => e.id === id ? Object.assign(e, patch) : e)); return; }
@@ -67,7 +66,7 @@
     home: ['money', 'watch', 'pace', 'upcoming', 'limits', 'goals', 'recent'], homeV: 0,
     pattern: 'auto',
     // What's in your accounts, and the check that sets this period's money.
-    accounts: {}, calib: null, defaultAccount: 'debit', statements: [], dismissedMoney: false,
+    accounts: {}, calib: null, defaultAccount: 'debit', dismissedMoney: false,
   };
 
   // Last seen account data, so the app opens instantly and works offline.
@@ -115,6 +114,17 @@
     return rows.length;
   }
 
+  // Deletes everything you've entered: in your account if signed in, and on this
+  // phone. Your sign-in and Shortcut key stay. The account goes first, so a
+  // failure leaves this phone's copy alone.
+  async function reset() {
+    if (user) {
+      check(await sb.from('spend_entries').delete().eq('user_id', user.id));
+      check(await sb.from('spend_settings').delete().eq('user_id', user.id));
+    }
+    for (const key of [L_ENTRIES, L_SETTINGS, L_CACHE, 'spend_setup', 'spend_hide']) localStorage.removeItem(key);
+  }
+
   // New Shortcut key. Only its hash is stored, so it can be shown just once.
   async function newKey() {
     const token = Array.from(crypto.getRandomValues(new Uint8Array(24)), b => b.toString(16).padStart(2, '0')).join('');
@@ -144,7 +154,7 @@
   }
 
   window.SpendStore = {
-    init, cached, remember, DEFAULTS, list, add, addMany, update, remove, getSettings, saveSettings, uploadLocal, newKey, testKey,
+    init, cached, remember, DEFAULTS, list, add, reset, update, remove, getSettings, saveSettings, uploadLocal, newKey, testKey,
     signIn: async (email, password) => check(await sb.auth.signInWithPassword({ email, password })),
     signUp: async (email, password) => check(await sb.auth.signUp({ email, password })),
     signOut: async () => { localStorage.removeItem(L_CACHE); await sb.auth.signOut({ scope: 'local' }); },

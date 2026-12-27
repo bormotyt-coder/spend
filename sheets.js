@@ -517,11 +517,12 @@
   }
 
   // ── Account and Shortcut ───────────────────────────────────
-  function account(creating) {
+  function account(creating, { email: known = '', note = '' } = {}) {
     sheet({
       id: 'account', title: creating ? 'Create account' : 'Sign in',
       body: [
-        field('Email', input('email', { type: 'email', autocomplete: 'username' })),
+        note && h('p', { id: 'account-note' }, note),
+        field('Email', input('email', { type: 'email', autocomplete: 'username', value: known })),
         field('Password', input('password', { type: 'password', autocomplete: creating ? 'new-password' : 'current-password' }), creating && 'At least 6 characters.'),
         h('button.link', { onclick(ev) { ev.currentTarget.closest('dialog').close(); account(!creating); } }, creating ? 'I already have an account' : 'Create an account instead'),
       ],
@@ -531,7 +532,9 @@
         if (!email || !e.password.value) return 'Enter your email and password.';
         if (!creating) { await S.signIn(email, e.password.value); return; }
         const data = await S.signUp(email, e.password.value);
-        if (!data.session) return 'Check your email to confirm, then sign in.';
+        // Supabase answers like this, without an error, for an email it already has.
+        if (data.user && data.user.identities && !data.user.identities.length) return 'That email already has an account. Sign in instead.';
+        if (!data.session) account(false, { email, note: 'Check your email and tap the confirmation link, then sign in here.' });
       },
     });
   }
@@ -568,5 +571,28 @@
     ] });
   }
 
-  A.sheets = { entry, paste, afford, income, readIncome, item, limit, homeLayout, watchList, ownCategory, account, shortcut, categoryPicker, money: balancesSheet, moneyForm, planRows };
+  // ── Start over ─────────────────────────────────────────────
+  function reset() {
+    const unreachable = S.configured && !S.cloudAvailable;
+    const sure = h('input', { type: 'checkbox', name: 'sure' });
+    const box = sheet({
+      id: 'reset', title: 'Start over?',
+      body: [
+        h('p', null, `This deletes every transaction, your salary, balances, instalments, subscriptions, goals and settings from this phone${S.user ? ' and your account' : ''}. It can’t be undone.`),
+        h('p.sub', null, S.user ? 'Your sign-in and iPhone Shortcut stay as they are.' : 'Already made an account? Sign in first, so it is cleared too.'),
+        h('button.wide', { onclick: () => A.exportCsv() }, icon('download'), 'Save a copy of my transactions'),
+        h('label.check', null, sure, h('span', null, 'Yes, delete everything')),
+      ],
+      submit: 'Delete and start over',
+      async onSubmit() {
+        if (unreachable) return 'Your account can’t be reached right now. Connect to the internet and reopen the app.';
+        if (!sure.checked) return 'Tick the box to confirm.';
+        try { await S.reset(); } catch (e) { return `The reset didn’t finish. Check your connection and try again. (${e.message})`; }
+        location.reload();                          // a clean start opens setup
+      },
+    });
+    box.form.querySelector('[type=submit]').classList.add('destroy');
+  }
+
+  A.sheets = { reset, entry, paste, afford, income, readIncome, item, limit, homeLayout, watchList, ownCategory, account, shortcut, categoryPicker, money: balancesSheet, moneyForm, planRows };
 })(window.App);

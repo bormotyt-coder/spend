@@ -230,8 +230,7 @@
       body: [
         h('div.quick', null,
           v.state && v.state.pot > 0 && h('button', { id: 'open-afford', onclick: () => A.sheets.afford() }, icon('calc'), 'Can I afford it?'),
-          h('button', { id: 'open-paste', onclick: () => A.sheets.paste() }, icon('paste'), 'Paste texts'),
-          h('button', { id: 'open-statement', onclick: () => A.show('statements') }, icon('upload'), 'Statement')),
+          h('button', { id: 'open-paste', onclick: () => A.sheets.paste() }, icon('paste'), 'Paste texts')),
         notes.length > 0 && h('section.card.note.private', { id: 'notes' }, notes.map(n => h('p', null, n))),
         review.length > 0 && h('section.card', { id: 'review' }, heading('alert', 'Needs a look'), h('p.sub', null, "I couldn't read these, so they aren't counted yet."), list(review.map(txRow))),
         A.homeCards().map(id => HOME[id] && HOME[id](v)),
@@ -339,7 +338,7 @@
       h('p.sub', null, v.pot > 0 ? 'Stronger colour means more spent. A ring marks a day over its amount.' : 'Stronger colour means more spent.'));
   }
 
-  // What the last few pay periods say (statements you upload feed this).
+  // What the last few pay periods say.
   function trends(v) {
     const all = spentOnly(v.all);
     const earlier = [1, 2, 3, 4, 5, 6].map(n => all.filter(t => A.periodOf(t.date) === L.shiftPeriod(v.start, -n))).filter(list => list.length);
@@ -357,11 +356,9 @@
       amount(Math.round(subs + found.reduce((a, f) => a + f.amount, 0)))]);
     const fees = sum(all.filter(t => t.category === 'fees' && t.date >= L.shiftPeriod(v.start, -5)));
     if (fees > 0) lines.push(['fees', 15, 'Bank fees & interest', 'Last six pay periods', amount(fees)]);
-    return h('section.card', { id: 'trends' }, heading('sparkles', 'Trends'),
-      lines.length ? list(lines.map(([ic, hue, title, sub, end]) => row({ lead: h('span.badge', { style: { '--ch': String(hue) } }, icon(ic)), title, sub, end,
-        onclick: title === 'Subscriptions' ? () => A.show('plan') : undefined })))
-        : h('p.sub', null, 'Upload a bank or card statement to see how this period compares with earlier months.'),
-      h('button.wide', { id: 'trends-upload', onclick: () => A.show('statements') }, icon('upload'), 'Upload a statement'));
+    return lines.length > 0 && h('section.card', { id: 'trends' }, heading('sparkles', 'Trends'),
+      list(lines.map(([ic, hue, title, sub, end]) => row({ lead: h('span.badge', { style: { '--ch': String(hue) } }, icon(ic)), title, sub, end,
+        onclick: title === 'Subscriptions' ? () => A.show('plan') : undefined }))));
   }
 
   function insights() {
@@ -526,8 +523,8 @@
               h('button.primary.wide', { id: 'sign-in', onclick: () => A.sheets.account() }, 'Sign in')]
               : h('p.sub', null, S.configured ? 'Sync is unavailable: the sign-in library did not load.' : 'Sync is not set up: add your Supabase URL and key to config.js.')),
         h('section.card', { id: 'data' }, heading('file', 'Your data'),
-          h('button.wide', { id: 'you-upload', onclick: () => A.show('statements') }, icon('upload'), 'Upload a statement'),
-          h('button.wide', { id: 'export', onclick: () => A.exportCsv() }, icon('download'), 'Export as spreadsheet (CSV)')),
+          h('button.wide', { id: 'export', onclick: () => A.exportCsv() }, icon('download'), 'Export as spreadsheet (CSV)'),
+          h('button.wide.danger', { id: 'reset', onclick: () => A.sheets.reset() }, icon('refresh'), 'Reset everything')),
       ],
     };
   }

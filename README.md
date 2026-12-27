@@ -7,8 +7,6 @@ A spending tracker for iPhone, fed by bank text messages.
 - **Home:** what is safe to spend today, a bar for each day of the pay period,
   "Can I afford it?", your balances, watch list, streak and pace, and payments
   coming up. Cards can be hidden and reordered.
-- **Statements:** reads a card or account statement (PDF or CSV), compares it
-  with what you've logged and adds what's missing.
 - **Activity:** every transaction by day, with search and category filters.
 - **Insights:** running total against the last period, categories, a calendar,
   top shops and the last six pay periods.
@@ -39,16 +37,11 @@ Plan → Accounts).
 - The balances shown afterwards are estimates from your texts and entries. Type
   them in again to correct them.
 
-## Statements
+## Starting over
 
-The file is read on the phone and is not uploaded. Nothing is added until you
-confirm, and anything added is saved like any other transaction.
-
-- Lines are matched to your entries by amount and date (within 4 days).
-- A same-shop, different-amount line is shown so you can take the statement's
-  amount.
-- Card instalment lines such as "EPP 3/12" are offered as plans.
-- Scanned (image-only) PDFs and Excel files can't be read.
+You → Reset everything deletes transactions, plan, balances and settings from
+the phone and, if signed in, from your account. The sign-in and Shortcut key
+stay.
 
 ## Setup (once)
 
@@ -81,8 +74,7 @@ one-time passcode are dropped, not stored. Create a new key to revoke the old on
 
 Plain JavaScript, no build step. `parser.js`, `plan.js` and `stats.js` are the
 rules; `store.js` is storage; `ui.js`, `sheets.js`, `screens.js` and `setup.js`
-are the interface; `statements.js` reads and compares statements and
-`importer.js` is its screen; `sw.js` lets the app open offline.
+are the interface; `sw.js` lets the app open offline.
 
 ## Credits
 
@@ -94,12 +86,10 @@ are the interface; `statements.js` reads and compares statements and
   ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/); colours and
   stroke width adjusted). Shops without an available mark show a lettered tile.
   Logos belong to their owners.
-- PDF reading: [pdf.js](https://mozilla.github.io/pdf.js/) (Apache 2.0,
-  `vendor/LICENSE-pdfjs`).
 - Typeface: Onest (OFL, `fonts/LICENSE`).
 
 ## Tests
 
 `for t in tests/*.test.js; do node $t; done`
 
-Never commit a real bank message or statement.
+Never commit a real bank message.

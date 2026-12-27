@@ -32,9 +32,11 @@
       const STEPS = [
         () => ({
           title: 'Know what you can spend today.',
-          body: [h('p', null, 'Spend reads your bank texts and statements, sets aside your bills and savings, and gives you one number for the day.')],
-          next: 'Get started',
-          extra: S.cloudAvailable && !S.user && h('button.on-hero.ghost', { id: 'setup-sign-in', onclick: () => A.sheets.account() }, 'I have an account'),
+          body: [h('p', null, 'Spend reads your bank texts, sets aside your bills and savings, and gives you one number for the day.')],
+          next: S.cloudAvailable && !S.user ? 'Set up without an account' : 'Get started',
+          first: S.cloudAvailable && !S.user && [
+            h('button.on-hero', { id: 'setup-sign-up', onclick: () => A.sheets.account(true) }, 'Create account'),
+            h('button.on-hero.ghost', { id: 'setup-sign-in', onclick: () => A.sheets.account() }, 'I have an account')],
         }),
         () => {
           let theme = null;
@@ -70,7 +72,7 @@
           return {
             title: 'How should I talk to you?',
             body: [segmented([['blunt', 'Blunt'], ['gentle', 'Gentle'], ['numbers', 'Numbers']], state.settings.tone, (t) => { tone = t; }, 'Tone'),
-              h('p', null, 'Next, upload a bank or card statement, or paste the texts you’ve had since payday.')],
+              h('p', null, 'Next, paste the bank texts you’ve had since payday, so today’s number is right.')],
             next: 'Open Spend',
             read: () => (tone ? { tone } : {}),
           };
@@ -85,7 +87,7 @@
             h('div.steps-bar', { role: 'img', 'aria-label': `Step ${step + 1} of ${STEPS.length}` }, STEPS.map((_, i) => h(`i${i <= step ? '.on' : ''}`))),
             manual && h('button.round', { id: 'setup-close', 'aria-label': 'Close', onclick: () => mine.close() }, icon('x'))),
           h('h1', null, s.title), h('div.setup-body', null, s.body), err,
-          h('footer', null, h('button.on-hero', { id: 'setup-next' }, s.next || 'Continue'), s.extra,
+          h('footer', null, s.first, h(`button.on-hero${s.first ? '.ghost' : ''}`, { id: 'setup-next' }, s.next || 'Continue'),
             step > 0 && h('button.on-hero.ghost', { onclick() { step--; draw(true); } }, 'Back'), step === 0 && h('button.on-hero.ghost', { id: 'setup-skip', onclick: done }, 'Skip setup')));
         box.querySelector('#setup-next').type = 'submit';
         mine.scrollTop = 0;

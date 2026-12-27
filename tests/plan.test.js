@@ -176,7 +176,7 @@ const cardSetup = (due) => Object.assign({}, plan, {
   calib: { period: START, date: '2026-12-27', at: '2026-12-27T10:00:00.000Z', balance: 6000, savingsMoved: true, billsPaid: true, familySent: true },
 });
 
-test('uploading a statement after entering the card balance counts nothing twice', () => {
+test('card purchases logged before you entered the balance count once', () => {
   const list = items([['2026-12-22', 800, 'other', null, 'card']]);
   const s = L.settleCardBill(list, cardSetup('2027-01-02'));
   assert.strictEqual(s.debts[0].counted, 800);

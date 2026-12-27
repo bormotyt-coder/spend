@@ -12,7 +12,7 @@ window.App = (function () {
   const state = {
     ready: false, rows: [], settings: Object.assign({}, S.DEFAULTS, window.SpendLook.current),
     tab: 'home', period: null, category: null, day: null, query: '', notice: '',
-    fresh: new Set(), statement: {}, shown: null,
+    fresh: new Set(), shown: null,
   };
 
   // ── DOM ────────────────────────────────────────────────────

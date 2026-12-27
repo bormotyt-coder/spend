@@ -140,7 +140,7 @@
   let known;                                      // whose data is on screen
   async function onAuth() {
     const id = S.user ? S.user.id : null;
-    if (known !== undefined && known !== id) { state.rows = []; state.settings = Object.assign({}, S.DEFAULTS); state.statement = {}; counts.clear(); }
+    if (known !== undefined && known !== id) { state.rows = []; state.settings = Object.assign({}, S.DEFAULTS); counts.clear(); }
     known = id;
     const last = S.cached();
     if (last) { state.rows = last.rows; state.settings = Object.assign({}, S.DEFAULTS, last.settings); state.ready = true; A.render(); }

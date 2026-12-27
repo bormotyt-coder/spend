@@ -32,6 +32,14 @@
   const shade = () => { document.querySelector('.status-strip').style.opacity = String(Math.min(1, $('screen').scrollTop / 60)); };
   $('screen').addEventListener('scroll', shade, { passive: true });
 
+  // On some iOS versions a Home Screen app's view ends a status bar's height above
+  // the bottom of the screen. Nothing can be drawn there, so don't pad for the home bar too.
+  const installed = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  const fit = () => document.documentElement.classList.toggle('short', installed() && innerHeight > innerWidth && screen.height - innerHeight > 20);
+  addEventListener('resize', fit);
+  addEventListener('pageshow', fit);
+  fit();
+
   A.render = (entering) => {
     if (!state.ready) return;                     // nothing loaded yet: keep the placeholder
     window.SpendLook.apply(state.settings.theme, state.settings.mode, state.settings.pattern);

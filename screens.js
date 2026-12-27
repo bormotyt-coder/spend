@@ -525,6 +525,8 @@
         h('section.card', { id: 'data' }, heading('file', 'Your data'),
           h('button.wide', { id: 'export', onclick: () => A.exportCsv() }, icon('download'), 'Export as spreadsheet (CSV)'),
           h('button.wide.danger', { id: 'reset', onclick: () => A.sheets.reset() }, icon('refresh'), 'Reset everything')),
+        // For reporting layout problems: the screen's size and the part the app is given.
+        h('p.sub.center', { id: 'display' }, `Screen ${screen.width}×${screen.height}, app area ${innerWidth}×${innerHeight}`),
       ],
     };
   }

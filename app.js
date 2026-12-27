@@ -47,9 +47,10 @@
     arrived = true;
     if (first) enter();
     state.settings = A.L.settleCardBill(A.transactions(), state.settings);
-    const { head, body } = A.screens[state.tab]();
+    if (state.tab === 'den' && !A.play.playing()) state.tab = 'home';
+    const { head, body, cls } = A.screens[state.tab]();
     $('screen').replaceChildren(
-      h(`header.top.${state.tab}`, null, h('div.inner', null, head)),
+      h(`header.top.${state.tab}${cls ? `.${cls}` : ''}`, null, h('div.inner', null, head)),
       h('div.inner.body', null, state.notice && h('p.notice', { id: 'notice' }, icon('cloud'), state.notice), body));
     for (const b of document.querySelectorAll('[data-tab]')) {
       if (b.dataset.tab === state.tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
@@ -86,6 +87,7 @@
     } catch (e) { A.render(); throw e; }
     S.remember(state.rows, state.settings);
     A.render();
+    A.play.check();
   };
 
   let loading = 0;
@@ -105,6 +107,7 @@
     }
     state.ready = true;
     A.render();
+    if (ok) A.play.check();
     return ok;
   };
 

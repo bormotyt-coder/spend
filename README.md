@@ -18,7 +18,13 @@ A spending tracker for iPhone, fed by bank text messages.
   spending. A line shows what you owe falling to zero. *Goals & limits*:
   savings goals (on track or at risk, from what you really put in) and category
   limits, each with a mark for where today falls.
-- **You:** automatic purchases, name, six themes (light and dark), backgrounds, tone of voice, own
+- **The room:** an optional 8-bit character lives in Home's header. Days within
+  budget earn XP, a day over costs a heart (two good days win one back), and
+  milestones (payday in budget, a cleared debt, a savings goal) add badges and
+  furniture. One quest a week, picked from your habits. Levels and prizes are
+  never taken away. The rules are in `game.js`, the drawings in `pixel.js`, the
+  screens in `play.js`.
+- **You:** automatic purchases, the game, name, six themes (light and dark), backgrounds, tone of voice, own
   categories, balances, account, Shortcut key and CSV export.
 
 ## How it counts
@@ -102,7 +108,7 @@ are the interface; `sw.js` lets the app open offline.
   ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/); colours and
   stroke width adjusted). Shops without an available mark show a lettered tile.
   Logos belong to their owners.
-- Typeface: Onest (OFL, `fonts/LICENSE`).
+- Typefaces: Onest (OFL, `fonts/LICENSE`) and Jersey 10 (OFL, `fonts/LICENSE-jersey`).
 
 ## Tests
 

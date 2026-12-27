@@ -127,6 +127,7 @@
     return [strip, h('div.strip-ends', null, h('span', null, shortDate(v.start)), caption, h('span', null, shortDate(L.shiftPeriod(v.start, 1))))];
   }
 
+  const fromBalance = () => h('p.hero-note', { id: 'from-balance' }, icon('bank'), 'Based on what’s in your account');
   function hero(v) {
     const st = v.state;
     if (!st) {
@@ -142,9 +143,9 @@
     else message = st.spentToday > 0 ? `${money(st.spentToday)} spent of today's ${whole(st.daily)}.` : 'Nothing spent today.';
     return h('div.hero-main', null, h('p.hero-label', null, 'Safe to spend today'),
       h('p.hero-number', { id: 'total' }, counting('today', number)),
+      A.play.playing() && st.fromBalance && fromBalance(),
       h(`p.hero-message.private${bad ? '.bad' : ''}`, { id: 'message' }, bad && icon('alert'), h('span', null, message)),
-      st.fromBalance && h('p.hero-note', { id: 'from-balance' }, icon('bank'), 'Based on what’s in your account'),
-      st.pot > 0 && dayStrip(v));
+      !A.play.playing() && [st.fromBalance && fromBalance(), st.pot > 0 && dayStrip(v)]);
   }
 
   const balanceTile = (name, hue, label, value, key) => h('button.tile.balance', { 'data-id': key, style: { '--ch': String(hue) }, onclick: () => A.sheets.money() },
@@ -299,6 +300,7 @@
     const v = view(), s = state.settings;
     const hour = new Date().getHours();
     const hello = hour < 5 ? 'Still up' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+    const game = A.play.playing();
     const review = v.all.filter(t => t.kind === 'review');
     const uncounted = v.items.filter(t => t.kind === 'expense' && t.value === null);
     const notes = [
@@ -306,22 +308,29 @@
       ...(uncounted.length ? [`${uncounted.map(t => money(t.amount, t.currency)).join(', ')} not counted. Open each one and enter it in ${s.currency}.`] : []),
     ];
     return {
+      cls: game && 'game',
       head: [
         h('div.title-row', null, h('h1.hello', { id: 'hello' }, s.name ? `${hello}, ${s.name}` : hello),
           h('button.round', { id: 'hide', 'aria-label': A.hidden() ? 'Show amounts' : 'Hide amounts', onclick: () => A.toggleHidden() }, icon(A.hidden() ? 'eyeoff' : 'eye')),
           h('button.avatar', { id: 'open-you', 'aria-label': 'You and settings', onclick: () => A.show('you') }, s.name ? [...s.name][0].toUpperCase() : icon('sliders'))),
+        game && A.play.hud(),
         hero(v),
+        game && A.play.room(v.state, 'button.scene', { id: 'room', 'aria-label': `Open ${A.play.nameOf()}’s room`, onclick: () => A.show('den') }),
       ],
       body: [
         h('div.quick', null,
           v.state && v.state.pot > 0 && h('button', { id: 'open-afford', onclick: () => A.sheets.afford() }, icon('calc'), 'Can I afford it?'),
           !A.lastText() && h('button', { id: 'open-paste', onclick: () => A.sheets.paste() }, icon('paste'), 'Paste texts')),
+        A.play.pickCard(),
+        // With the room in the header, the days get a card of their own.
+        game && v.state && v.state.pot > 0 && h('section.card.days', { id: 'days', 'aria-label': 'This pay period' }, dayStrip(v)),
         connectCard(),
         alertCard(v),
         notes.length > 0 && h('section.card.note.private', { id: 'notes' }, notes.map(n => h('p', null, n))),
         review.length > 0 && h('section.card', { id: 'review' }, heading('alert', 'Needs a look'), h('p.sub', null, "I couldn't read these, so they aren't counted yet."), list(review.map(txRow))),
         newCard(v),
         recapCard(v),
+        game && A.play.questCard(),
         A.homeCards().map(id => HOME[id] && HOME[id](v)),
         more('Change this screen', () => A.sheets.homeLayout()),
       ],
@@ -722,6 +731,9 @@
         A.S.cloudAvailable && h('section.card', { id: 'auto' }, heading('phone', 'Automatic purchases'),
           list([go(A.lastText() ? 'check' : 'phone', A.lastText() ? 155 : 45, A.lastText() ? 'Connected' : 'Connect bank texts',
             A.lastText() ? `Last one came ${A.ago(A.lastText())}` : 'So purchases add themselves', () => A.sheets.shortcut())])),
+        h('section.card', { id: 'game' }, heading('sparkles', 'Game'), list([A.play.playing()
+          ? row({ lead: h('span.art', null, A.play.portrait()), title: `${A.play.nameOf()}’s room`, sub: 'Badges, room, characters', end: icon('right'), onclick: () => A.show('den') })
+          : go('sparkles', 45, A.play.game().who ? 'Turn the game back on' : 'Choose a character', 'Hearts, levels, badges and a weekly quest', () => A.play.put({ on: true }).then(() => A.show('home')))])),
         h('section.card', { id: 'look' }, heading('palette', 'Theme'), A.themePicker(put),
           segmented([['auto', 'Automatic'], ['light', 'Light'], ['dark', 'Dark']], s.mode, (mode) => put({ mode }), 'Light or dark')),
         h('section.card', { id: 'background' }, heading('image', 'Background'), patterns),

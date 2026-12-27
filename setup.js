@@ -72,6 +72,7 @@
           const rows = A.sheets.subRows();
           return { title: 'What do you subscribe to?', body: [h('p', null, 'Tap the ones you pay for, then add what each costs.'), rows.nodes], read: () => rows.read() };
         },
+        () => A.play.setupStep(),
         () => {
           let tone = null;
           return {

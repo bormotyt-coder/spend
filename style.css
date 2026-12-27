@@ -3,6 +3,9 @@
 @font-face { font-family: Onest; src: url(fonts/onest-latin-ext-wght-normal.woff2) format('woff2'); font-weight: 100 900; font-display: swap; unicode-range: U+0100-02BA, U+1E00-1E9F, U+20A0-20AB, U+20AD-20C0; }
 @font-face { font-family: Onest; src: url(fonts/onest-cyrillic-wght-normal.woff2) format('woff2'); font-weight: 100 900; font-display: swap; unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
 
+/* Jersey 10, © The Soft Type Project Authors, SIL Open Font License (fonts/LICENSE-jersey) */
+@font-face { font-family: Jersey; src: url(fonts/jersey-10-latin-400-normal.woff2) format('woff2'); font-weight: 400; font-display: swap; }
+
 /* ── Themes: a hue, a strength, and a top panel ─────────────── */
 :root, [data-theme="lagoon"] { --h: 222; --c: 1; --hero: oklch(.34 .075 232); --hero-2: oklch(.45 .095 196); --glow: oklch(.84 .1 200); --hot: oklch(.76 .16 40); }
 [data-theme="palm"]     { --h: 158; --c: 1; --hero: oklch(.32 .065 168); --hero-2: oklch(.45 .095 138); --glow: oklch(.86 .13 130); --hot: oklch(.77 .16 45); }
@@ -572,3 +575,89 @@ li.leaving { animation: leave .24s ease-in forwards; }
 .ends { display: flex; justify-content: space-between; gap: 10px; margin-top: 5px; font-size: 12.5px; color: var(--muted); }
 .goal-chart + .goal-line { margin-left: 0; }
 @media (max-width: 350px) { .cal { gap: 3px; } .cal-day { font-size: 10px; min-height: 50px; } .flow { grid-template-columns: 74px minmax(0, 1fr); } }
+
+/* ── The game ───────────────────────────────────────────────── */
+.pixel { font-family: Jersey, Onest, system-ui, sans-serif; font-weight: 400; letter-spacing: .02em; font-size: 21px; line-height: 1.1; }
+.px { display: block; image-rendering: pixelated; }
+/* The header is the wall; the room stands on the bottom of it. */
+.top.game { padding-bottom: 0; background: linear-gradient(180deg, var(--hero-2), var(--hero) 75%) 0 0 / 100% calc(100% - 12px) no-repeat; }
+.top.game::before { inset: 0 0 12px; opacity: .13; }
+.top.game + .body { margin-top: 10px; }
+.top.game .scene, .top.game .scene:active { display: block; width: 100vw; min-height: 0; margin: 6px calc(50% - 50vw) 0; padding: 0; border-radius: 0; background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; overflow: hidden; scale: none; }
+.scene .px { margin: 0 auto; }
+.hud { display: flex; align-items: center; justify-content: flex-start; gap: 10px; width: 100%; min-height: 44px; margin-top: 8px; padding: 0 12px 0 14px; border-radius: 999px; color: var(--on-hero); }
+.hud b { font-size: 23px; font-weight: 400; white-space: nowrap; }
+.hud .xp { flex: 1; }
+.hud .icon { width: 17px; height: 17px; opacity: .8; }
+.hearts { display: inline-flex; gap: 3px; flex: none; }
+.hearts .px { width: 18px; }
+.xp { display: block; min-width: 40px; height: 12px; padding: 3px; background: oklch(0 0 0 / .32); clip-path: polygon(3px 0, calc(100% - 3px) 0, calc(100% - 3px) 3px, 100% 3px, 100% calc(100% - 3px), calc(100% - 3px) calc(100% - 3px), calc(100% - 3px) 100%, 3px 100%, 3px calc(100% - 3px), 0 calc(100% - 3px), 0 3px, 3px 3px); }
+.xp i { display: block; height: 100%; min-width: 3px; background: #ffd34d; }
+.xp i.broken { background: var(--bad); }
+.xp.long { width: 100%; }
+.card .xp { background: color-mix(in oklab, var(--ink) 16%, transparent); }
+.card .xp i:not(.broken) { background: var(--accent); }
+/* What they say: a speech bubble with stepped corners, pointing down at them. */
+.top.game .hero-message { position: relative; width: fit-content; max-width: 100%; margin: 12px auto 0; padding: 10px 16px; background: #fff6e5; color: #2b1a33; font-size: 15px; font-weight: 600; line-height: 1.35;
+  clip-path: polygon(6px 0, calc(100% - 6px) 0, calc(100% - 6px) 3px, calc(100% - 3px) 3px, calc(100% - 3px) 6px, 100% 6px, 100% calc(100% - 15px), calc(100% - 3px) calc(100% - 15px), calc(100% - 3px) calc(100% - 12px), calc(100% - 6px) calc(100% - 12px), calc(100% - 6px) calc(100% - 9px), calc(50% + 9px) calc(100% - 9px), calc(50% + 9px) calc(100% - 6px), calc(50% + 6px) calc(100% - 6px), calc(50% + 6px) calc(100% - 3px), calc(50% + 3px) calc(100% - 3px), calc(50% + 3px) 100%, calc(50% - 3px) 100%, calc(50% - 3px) calc(100% - 3px), calc(50% - 6px) calc(100% - 3px), calc(50% - 6px) calc(100% - 6px), calc(50% - 9px) calc(100% - 6px), calc(50% - 9px) calc(100% - 9px), 6px calc(100% - 9px), 6px calc(100% - 12px), 3px calc(100% - 12px), 3px calc(100% - 15px), 0 calc(100% - 15px), 0 6px, 3px 6px, 3px 3px, 6px 3px); padding-bottom: 19px; }
+.top.game .hero-message.bad { color: #a3142f; }
+.top.game .hero-note { margin-top: 2px; }
+/* The day bars, moved from the header onto a card. */
+.card.days { --hero-line: var(--sunk); --glow: var(--accent); --hot: var(--bad); --hero-soft: var(--muted); --on-hero: var(--ink); }
+.days .strip { margin-top: 0; height: 64px; }
+.days .strip-ends { flex-wrap: wrap; }
+.days .strip-caption { order: 1; flex: 1 0 100%; font-size: 14px; }
+.days .day.picked { background: var(--line); }
+
+.quest { display: grid; gap: 12px; }
+.quest-top { display: flex; align-items: center; gap: 12px; }
+.quest-top .px { width: 44px; flex: none; }
+.quest-top .row-main .pixel { color: var(--muted); font-size: 19px; }
+.quest-top strong { font-weight: 600; line-height: 1.3; }
+.reward { color: var(--accent); font-size: 22px; white-space: nowrap; }
+.pips { display: flex; gap: 6px; }
+.pips i { flex: 1; height: 12px; background: color-mix(in oklab, var(--ink) 16%, transparent); }
+.pips i.on { background: var(--accent); }
+
+.cast, .prizes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.pick { flex-direction: column; justify-content: flex-start; gap: 2px; padding: 10px 4px; border-radius: 20px; border: 2.5px solid transparent; font-size: 14px; line-height: 1.25; }
+.pick .px { width: 72px; margin-bottom: 4px; }
+.pick small { font-weight: 400; color: var(--muted); font-size: 13px; }
+.pick[aria-pressed="true"] { border-color: var(--accent); }
+.pick[aria-pressed="true"] .px { animation: hop .7s steps(4) infinite; }
+.pick:disabled { opacity: 1; }
+/* Characters you haven't met are shadows; prizes are shown, just faded. */
+.pick.locked .px { filter: brightness(0); opacity: .3; }
+[data-dark="true"] .pick.locked .px { filter: brightness(0) invert(1); opacity: .2; }
+.prize.locked .px { filter: grayscale(1); opacity: .38; }
+.setup .pick { background: var(--hero-line); color: var(--on-hero); }
+.setup .pick small { color: var(--hero-soft); }
+.setup .pick[aria-pressed="true"] { border-color: var(--glow); }
+.setup .pick.locked .px { filter: brightness(0); opacity: .35; }
+.prize { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 2px; text-align: center; font-size: 14px; line-height: 1.25; }
+.prize .px { height: 48px; max-width: 80px; object-fit: contain; margin-bottom: 6px; }
+.prize b { font-weight: 600; }
+.prize small { color: var(--muted); font-size: 12.5px; line-height: 1.3; text-wrap: balance; }
+.prize.locked b { color: var(--muted); }
+.stats-game { display: grid; gap: 12px; }
+.stat-line { display: flex; align-items: center; gap: 14px; }
+.stat-line .xp { flex: 1; }
+.stat-line .hearts .px { width: 21px; }
+.pixel.big { font-size: 28px; }
+.trio { display: grid; grid-template-columns: repeat(3, 1fr); text-align: center; margin: 0; padding-top: 12px; border-top: 1px solid var(--line); }
+.trio dt { font-size: 13px; color: var(--muted); }
+.trio dd { margin: 0; font-size: 31px; }
+.row.slim { min-height: 44px; }
+#den-title { font-size: 36px; }
+.art { width: 48px; height: 44px; flex: none; display: grid; place-items: center; }
+.art .px { max-width: 48px; height: 44px; object-fit: contain; }
+.hurrah { display: grid; place-items: center; }
+.hurrah .px { width: 144px; animation: hop .7s steps(4) infinite; }
+.xp-won { text-align: center; font-size: 34px; color: var(--accent); }
+#won h2 { font-size: 37px; font-weight: 400; }
+#won ~ .confetti i, #won .confetti i { width: 9px; height: 9px; border-radius: 0; animation-timing-function: steps(14); }
+.burst.pet { background: none; }
+.burst.pet::after { border-radius: 0; border-color: #ffd34d; }
+.burst.pet .px { width: 96px; }
+@keyframes hop { 0%, 100% { translate: 0 0; } 50% { translate: 0 -9px; } }
+@media (max-width: 350px) { .pick .px { width: 56px; } .hud { gap: 7px; padding: 0 8px 0 10px; } .hearts .px { width: 14px; } .prize b { font-size: 13px; } }

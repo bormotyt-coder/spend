@@ -69,6 +69,8 @@
     accounts: {}, calib: null, defaultAccount: 'debit', dismissedMoney: false,
     // Bank texts: when you made the key, and the newest one you've looked over.
     keyMade: null, reviewedTo: '', dismissedAuto: false, dismissed: [], recapSeen: '',
+    // The game: who lives in the app and what's been won. See game.js.
+    game: { on: true, who: null },
   };
 
   // Last seen account data, so the app opens instantly and works offline.

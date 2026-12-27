@@ -198,7 +198,7 @@ window.App = (function () {
   // A tick that pops after you add something.
   function burst(name = 'check') {
     if (calm()) return;
-    const n = h('div.burst', { 'aria-hidden': 'true' }, icon(name));
+    const n = window.App.play.playing() ? h('div.burst.pet', { 'aria-hidden': 'true' }, window.App.play.portrait()) : h('div.burst', { 'aria-hidden': 'true' }, icon(name));
     layer().append(n);
     setTimeout(() => n.remove(), 900);
   }

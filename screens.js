@@ -98,9 +98,9 @@
   // The strip of landscape at the foot of a tab's header, if there's a character to walk in it.
   const strip = () => A.play.playing() && 'walk';
   const periodNav = (v) => h('div.period-nav', null,
-    h('button.round', { id: 'prev', 'aria-label': 'Previous pay period', onclick() { state.period = L.shiftPeriod(v.start, -1); state.day = null; A.render(); } }, icon('left')),
+    h('button.round', { id: 'prev', 'aria-label': 'Previous pay period', onclick() { state.period = L.shiftPeriod(v.start, -1); state.day = null; A.render(); A.feel.swap(-1); } }, icon('left')),
     h('span', { id: 'period-label' }, periodName(v.start)),
-    h('button.round', { id: 'next', 'aria-label': 'Next pay period', disabled: v.current, onclick() { state.period = L.shiftPeriod(v.start, 1); state.day = null; A.render(); } }, icon('right')));
+    h('button.round', { id: 'next', 'aria-label': 'Next pay period', disabled: v.current, onclick() { state.period = L.shiftPeriod(v.start, 1); state.day = null; A.render(); A.feel.swap(1); } }, icon('right')));
 
   // ── Home ───────────────────────────────────────────────────
   // The pay period as a row of days. Drag across it to read each one.

@@ -140,6 +140,10 @@ are the interface; `sw.js` lets the app open offline.
 
 `journey.js` folds each page's header into a slim bar and keeps it in step with where you are. A screen can return `bar` to say what goes in it; the options are listed at the top of that file. Without one, a page shows its title and main figure, plus shortcuts when it has three or more sections.
 
+## Motion
+
+`feel.js` holds everything physical: cards on springs, pages sliding over each other, markers that glide, and the tick on tab taps. All of it is off when Reduce Motion is on.
+
 ## Talking to your character
 
 Optional. It connects the app to Claude with your own Anthropic key, and the app walks you through it (**Ask** on Home).

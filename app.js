@@ -14,6 +14,7 @@
   // dir: 'in' and 'out' of something, or 'next' and 'prev' between tabs.
   function enter(dir = '') {
     const screen = $('screen');
+    A.feel.leave(dir);
     screen.dataset.dir = dir;
     screen.classList.remove('enter');
     void screen.offsetWidth;                      // restart the animations
@@ -28,7 +29,11 @@
     const pill = document.querySelector('.tabbar .pill');
     const on = document.querySelector(`[data-tab="${root()}"]`);
     pill.style.opacity = on ? '1' : '0';
-    if (on) pill.style.translate = `${on.offsetLeft + on.offsetWidth / 2 - pill.offsetWidth / 2}px 0`;
+    if (!on) return;
+    const x = `${on.offsetLeft + on.offsetWidth / 2 - pill.offsetWidth / 2}px 0`;
+    // It stretches as it goes, like a drop of water.
+    if (pill.style.translate && pill.style.translate !== x && !A.calm()) pill.animate([{ scale: '1 1' }, { scale: '1.22 .86', offset: .35 }, { scale: '.96 1.05', offset: .75 }, { scale: '1 1' }], { duration: 480, easing: 'ease-out' });
+    pill.style.translate = x;
   }
   addEventListener('resize', slidePill);
 
@@ -99,18 +104,19 @@
     $('screen').scrollTop = 0;
     A.render(true);
   };
-  function pop() {
+  // `swiped`: the phone has already slid the old page away itself.
+  function pop(swiped) {
     const was = state.trail.pop();
     if (!was) { if (state.tab === 'page' || !TABS[state.tab]) A.show('home'); return; }
     const { top, ...place } = was;
     Object.assign(state, place);
-    enter('out');
+    enter(swiped ? '' : 'out');
     A.render();
     $('screen').scrollTop = top;
   }
   // `now`: the page can't be shown, so leave without waiting for the browser.
   A.back = (now) => { if (now || !state.trail.length || !history.state) pop(); else history.back(); };
-  addEventListener('popstate', () => { if (state.trail.length) pop(); });
+  addEventListener('popstate', (ev) => { if (state.trail.length) pop(ev.hasUAVisualTransition); });
 
   let saves = 0;
   A.save = async (changes) => {
@@ -172,11 +178,11 @@
   for (const [id, [ic, name]] of Object.entries(TABS)) {
     const b = document.querySelector(`[data-tab="${id}"]`);
     b.append(icon(ic), h('span', null, name));
-    b.addEventListener('click', () => { if (state.tab === id && $('screen').scrollTop > 60) A.journey.toTop(); else A.show(id); });
+    b.addEventListener('click', () => { A.feel.tick(); if (state.tab === id && $('screen').scrollTop > 60) A.journey.toTop(); else A.show(id); });
   }
   $('open-add').append(icon('plus'));
   document.querySelector('.tabbar').prepend(h('span.pill', { 'aria-hidden': 'true' }));
-  $('open-add').addEventListener('click', () => A.sheets.entry(null));
+  $('open-add').addEventListener('click', () => { A.feel.tick(); A.sheets.entry(null); });
   document.body.prepend(h('div.drift', { 'aria-hidden': 'true' }, Array.from({ length: 12 }, (_, i) => h('i', { style: { '--x': `${(i * 37 + 9) % 100}%`, '--t': `${13 + (i * 7) % 11}s`, '--w': `${-(i * 5) % 19}s` } }))));
   document.addEventListener('click', (ev) => { if (ev.clientX && ev.target.closest('.primary, .quick button, .tabbar button, .chip, .jump button, .wide, .good, .way button')) A.sparks(ev.clientX, ev.clientY); }, true);
   try { if (localStorage.getItem('spend_hide')) document.documentElement.classList.add('hide-amounts'); } catch { /* storage off */ }

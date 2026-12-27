@@ -20,9 +20,10 @@
   const clamp = (n, a, b) => Math.max(a, Math.min(b, n));
   const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  let conf = null, marks = [], now = -2, turn = 0, max = 0, high = 0, shown = false;
+  let conf = null, marks = [], now = -2, turn = 0, max = 0, high = 0;
   let row = null, label = null, value = null, rail = null, bits = [];
   let last = 0, swing = 0, deepest = 0, queued = false, holding = false;
+  let p = 0, aim = 0, easing = 0, then = 0, idle = 0, hero = [], glider = null;
 
   // Where something sits in the page, whatever animation it's in the middle of.
   const topOf = (n) => { let y = 0; for (; n && n !== main; n = n.offsetParent) y += n.offsetTop; return y; };
@@ -41,9 +42,12 @@
   const go = (top, smooth = true) => main.scrollTo({ top, behavior: smooth && !still() ? 'smooth' : 'instant' });
 
   function say(text, node, bad) {
+    const old = value.textContent;
     label.textContent = text;
     value.replaceChildren(node instanceof Node ? node.cloneNode(true) : document.createTextNode(node ?? ''));
     value.classList.toggle('bad', Boolean(bad));
+    // Figures roll in from the side you're heading towards.
+    if (p > .5 && old && old !== value.textContent && !still()) value.animate([{ opacity: .1, translate: `0 ${swing < 0 ? -11 : 11}px` }, { opacity: 1, translate: '0 0' }], { duration: 230, easing: A.feel.GLIDE });
   }
 
   // ── The three rails ────────────────────────────────────────
@@ -53,7 +57,7 @@
     const near = (i) => marks.map((m, k) => [Math.abs(dates.indexOf(m.date) - i), k]).sort((a, b) => a[0] - b[0])[0];
     const pull = (ev) => {
       const box = strip.getBoundingClientRect(), hit = near(clamp(Math.floor((ev.clientX - box.left) / box.width * dates.length), 0, dates.length - 1));
-      if (hit) go(seek(marks[hit[1]].y), false);
+      if (hit && hit[1] !== now) { A.feel.tick(); go(seek(marks[hit[1]].y), false); }
     };
     const drop = () => { holding = false; strip.classList.remove('held'); };
     strip.addEventListener('pointerdown', (ev) => { holding = true; strip.classList.add('held'); strip.setPointerCapture(ev.pointerId); pull(ev); });
@@ -67,7 +71,7 @@
     });
     return strip;
   }
-  const chipRail = () => h('nav.bar-chips', { 'aria-label': 'On this page' }, bits = marks.map((m) => h('button', { onclick: () => go(seek(m.y)) }, m.name)));
+  const chipRail = () => h('nav.bar-chips', { 'aria-label': 'On this page' }, bits = marks.map((m) => h('button', { onclick: () => { A.feel.tick(); go(seek(m.y)); } }, m.name)), glider = h('i.glider', { 'aria-hidden': 'true' }));
   const stepRail = (steps) => h('div.bar-steps', { 'aria-hidden': 'true' }, bits = steps.map((s) => h('i', { style: { '--w': String(Math.max(s.share, .012) * 100), '--ch': String(s.hue) } })));
 
   // ── Reading the page ───────────────────────────────────────
@@ -100,6 +104,7 @@
     main.style.scrollPaddingTop = `${high + 8}px`;
     const until = [...main.querySelectorAll('.top .hero-number, .top .segmented, .top .search')].pop() || main.querySelector('.top .title-row');
     turn = until ? Math.max(24, topOf(until) + until.offsetHeight - high) : 60;
+    hero = [...main.querySelectorAll('.top .hero-main, .top .title-row')];
     now = -2;
     follow();
   }
@@ -112,12 +117,15 @@
     swing += top - last; last = top;
     if (top < 60 || swing < -30) tabs.classList.remove('small');
     else if (swing > 40 && conf && !holding) tabs.classList.add('small');
-    if (!conf || !row) { show(false); return; }
-    show(top > turn);
+    if (!conf || !row) { show(0); return; }
+    // How far the header has folded, tied to how far you've scrolled.
+    const over = Math.min(96, turn);
+    show(clamp((top - turn + over) / over, 0, 1));
     const line = lineAt(top);
     let at = -1;
     for (let i = 0; i < marks.length && marks[i].y <= line; i++) at = i;
     if (at === now) return;
+    const was = now;
     now = at;
     const m = marks[at];
     if (conf.dates) {
@@ -136,14 +144,36 @@
       const own = m && conf.at && conf.at[m.id];
       if (own) say(own[0], own[1]); else say(conf.label, conf.value ?? (m ? m.name : ''), conf.bad);
       bits.forEach((b, k) => { if (k === at) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); });
-      if (rail && bits[at]) rail.scrollTo({ left: bits[at].offsetLeft - (rail.clientWidth - bits[at].offsetWidth) / 2, behavior: still() || !shown ? 'instant' : 'smooth' });
+      if (glider && bits[at]) A.feel.glide(glider, bits[at], p < .1 || was < 0 ? null : undefined);
+      if (rail && bits[at]) rail.scrollTo({ left: bits[at].offsetLeft - (rail.clientWidth - bits[at].offsetWidth) / 2, behavior: still() || p < .5 ? 'instant' : 'smooth' });
     }
   }
-  function show(on) {
-    if (on === shown) return;
-    shown = on;
+  // The bar chases the scroll closely enough to feel attached to it, and never
+  // stops halfway: once you pause, it finishes folding or unfolding.
+  function show(to) {
+    aim = to;
+    clearTimeout(idle);
+    if (to > 0 && to < 1) idle = setTimeout(() => show(Math.round(to)), 130);
+    if (still()) { p = Math.round(to); paint(); return; }
+    if (easing || p === aim) return;
+    then = performance.now();
+    easing = requestAnimationFrame(chase);
+  }
+  function chase(t) {
+    p += (aim - p) * (1 - Math.exp(-Math.min(50, t - then) / 95));
+    then = t;
+    if (Math.abs(aim - p) < .004) p = aim;
+    paint();
+    easing = p === aim ? 0 : requestAnimationFrame(chase);
+  }
+  function paint() {
+    const on = p > .02, late = clamp((p - .3) / .7, 0, 1);
     bar.classList.toggle('on', on);
-    bar.inert = !on;
+    bar.inert = p < .5;
+    bar.style.opacity = String(Math.min(1, p * 1.7));
+    for (const n of bar.children) { n.style.opacity = String(late); n.style.translate = `0 ${((1 - p) * (n === row ? 22 : -12)).toFixed(2)}px`; }
+    // The header's own title and number shrink towards the bar as it takes over.
+    for (const n of hero) { n.style.opacity = p ? String(1 - Math.min(1, p * 1.25)) : ''; n.style.scale = p ? String(1 - p * .14) : ''; }
   }
   main.addEventListener('scroll', () => {
     if (queued) return;
@@ -172,9 +202,9 @@
     sizes.disconnect();
     const head = main.querySelector('.top'), title = head.querySelector('h1');
     conf = wanted === false || !title ? null : Object.assign({}, wanted);
-    marks = []; bits = []; rail = null; now = -2;
-    if (entering) { last = 0; swing = 0; tabs.classList.remove('small'); }
-    if (!conf) { row = null; bar.replaceChildren(); show(false); main.style.scrollPaddingTop = ''; charts(entering); return; }
+    marks = []; bits = []; rail = null; glider = null; hero = []; now = -2;
+    if (entering) { p = aim = 0; last = 0; swing = 0; tabs.classList.remove('small'); }
+    if (!conf) { row = null; bar.replaceChildren(); p = aim = 0; paint(); main.style.scrollPaddingTop = ''; charts(entering); return; }
     if (!conf.label) {
       const total = head.querySelector('#page-total');
       conf.label = title.textContent;
@@ -195,6 +225,7 @@
     if (body) sizes.observe(body);
     sizes.observe(main);
     measure();
+    paint();
   }
 
   A.journey = { mount, toTop: () => go(0) };

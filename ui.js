@@ -186,14 +186,30 @@ window.App = (function () {
   const limitMeter = (share, day) => h('span.meter.limit', null,
     h(`span.meter-fill${share > 1 ? '.over' : tooFast(share, day) ? '.fast' : '.fine'}`, { style: { width: `${Math.max(0, Math.min(1, share)) * 100}%` } }),
     day !== null && h('i.tick', { style: { left: `${Math.min(1, day) * 100}%` }, 'aria-hidden': 'true' }));
+  let slid = null;                                // the last one picked
   function segmented(options, value, onPick, label) {
-    const box = h('div.segmented', { role: 'group', 'aria-label': label });
-    for (const [id, text] of options) {
-      box.append(h('button', {
-        'aria-pressed': String(id === value), 'data-value': id,
-        onclick(ev) { for (const b of box.children) b.setAttribute('aria-pressed', String(b === ev.currentTarget)); onPick(id); },
-      }, text));
-    }
+    const box = h('div.segmented', { role: 'group', 'aria-label': label }), thumb = h('span.thumb', { 'aria-hidden': 'true' });
+    const buttons = options.map(([id, text]) => h('button', {
+      'aria-pressed': String(id === value), 'data-value': id,
+      onclick(ev) {
+        const from = buttons.findIndex(b => b.getAttribute('aria-pressed') === 'true'), to = buttons.indexOf(ev.currentTarget);
+        if (from === to) return;
+        for (const b of buttons) b.setAttribute('aria-pressed', String(b === ev.currentTarget));
+        window.App.feel.tick();
+        slid = { label, from, at: performance.now() };
+        const page = box.closest('.top');
+        onPick(id);
+        if (box.isConnected) window.App.feel.glide(thumb, buttons[to]);
+        else if (page) window.App.feel.swap(to > from ? 1 : -1);
+      },
+    }, text));
+    box.append(thumb, ...buttons);
+    // Picking often redraws the page, so the new copy starts where the old one was.
+    requestAnimationFrame(() => {
+      const from = slid && slid.label === label && performance.now() - slid.at < 400 ? buttons[slid.from] : null;
+      const on = buttons.find(b => b.getAttribute('aria-pressed') === 'true');
+      if (box.isConnected && window.App.feel.glide(thumb, on, from)) box.classList.add('glides');
+    });
     return box;
   }
   const field = (label, input, hint) => h('label.field', null, h('span', null, label), input, hint && h('small', null, hint));
@@ -263,7 +279,7 @@ window.App = (function () {
       document.body.append(document.getElementById('toast'));
       if (calm()) { dlg.close(); return; }
       dlg.classList.add('closing');                 // slide away, then close
-      setTimeout(() => dlg.close(), 180);
+      setTimeout(() => dlg.close(), 230);
     };
     const save = submit && h('button.primary', {}, submit);
     if (save) save.type = 'submit';
@@ -287,11 +303,19 @@ window.App = (function () {
     const grab = h('div.grab', { 'aria-hidden': 'true' });
     const dlg = h('dialog.sheet', { id, 'aria-label': title, onclose() { if (dlg.querySelector('#toast')) document.body.append(document.getElementById('toast')); dlg.remove(); }, onclick: (ev) => { if (ev.target === dlg) close(); } }, grab, form);
 
-    let from = null;
-    grab.addEventListener('pointerdown', (ev) => { from = ev.clientY; grab.setPointerCapture(ev.pointerId); });
-    grab.addEventListener('pointermove', (ev) => { if (from !== null) dlg.style.translate = `0 ${Math.max(0, ev.clientY - from)}px`; });
-    grab.addEventListener('pointerup', (ev) => { const far = ev.clientY - from > 90; from = null; if (far) close(); else dlg.style.translate = ''; });
-    grab.addEventListener('pointercancel', () => { from = null; dlg.style.translate = ''; });
+    // Follows your finger down, resists going up, and springs back or flies off on a flick.
+    let from = null, y = 0, seen = 0, flick = 0;
+    const settle = () => { from = null; dlg.classList.remove('held'); dlg.style.translate = ''; };
+    grab.addEventListener('pointerdown', (ev) => { from = y = ev.clientY; seen = ev.timeStamp; flick = 0; dlg.classList.add('held'); grab.setPointerCapture(ev.pointerId); });
+    grab.addEventListener('pointermove', (ev) => {
+      if (from === null) return;
+      if (ev.timeStamp > seen) flick = (ev.clientY - y) / (ev.timeStamp - seen);
+      y = ev.clientY; seen = ev.timeStamp;
+      const by = y - from;
+      dlg.style.translate = `0 ${by > 0 ? by : -4 * Math.sqrt(-by)}px`;
+    });
+    grab.addEventListener('pointerup', (ev) => { if (from === null) return; const by = ev.clientY - from; if (by > 110 || (by > 24 && flick > .6)) { from = null; dlg.classList.remove('held'); close(); } else settle(); });
+    grab.addEventListener('pointercancel', settle);
 
     document.body.append(dlg);
     dlg.showModal();

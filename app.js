@@ -58,7 +58,7 @@
     if (state.tab === 'den' && !A.play.playing()) state.tab = 'home';
     const view = A.screens[state.tab]();
     if (!view) { A.back(true); return; }          // what it showed has been deleted
-    const { head, body, cls } = view;
+    const { head, body, cls, bar } = view;
     $('screen').replaceChildren(
       h(`header.top.${state.tab}${cls ? `.${cls}` : ''}`, null, h('div.inner', null, head)),
       h('div.inner.body', null, state.notice && h('p.notice', { id: 'notice' }, icon('cloud'), state.notice), body));
@@ -67,6 +67,7 @@
     }
     for (const rows of $('screen').querySelectorAll('.rows')) [...rows.children].slice(0, 9).forEach((li, i) => li.style.setProperty('--n', String(i)));
     slidePill();
+    A.journey.mount(bar, entering || first);
     shade();
     for (const n of $('screen').querySelectorAll('[data-count]')) {
       const to = Number(n.dataset.count), from = counts.get(n.dataset.key);
@@ -171,7 +172,7 @@
   for (const [id, [ic, name]] of Object.entries(TABS)) {
     const b = document.querySelector(`[data-tab="${id}"]`);
     b.append(icon(ic), h('span', null, name));
-    b.addEventListener('click', () => A.show(id));
+    b.addEventListener('click', () => { if (state.tab === id && $('screen').scrollTop > 60) A.journey.toTop(); else A.show(id); });
   }
   $('open-add').append(icon('plus'));
   document.querySelector('.tabbar').prepend(h('span.pill', { 'aria-hidden': 'true' }));

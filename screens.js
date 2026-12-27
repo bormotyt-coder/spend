@@ -323,8 +323,12 @@
       ...v.charge.overruns.map(o => `${o.label} ran ${money(o.amount)} over what you set aside. It comes out of your daily money.`),
       ...(uncounted.length ? [`${uncounted.map(t => money(t.amount, t.currency)).join(', ')} not counted. Open each one and enter it in ${s.currency}.`] : []),
     ];
+    const st = v.state, spare = st ? Math.max(0, Math.floor(st.leftToday + 1e-6)) : 0, over = st && (st.pot <= 0 || st.leftInPeriod < 0 || st.leftToday < -0.005);
     return {
       cls: game && 'game',
+      bar: { lead: game ? A.play.faceNow(st) : window.SpendLogo.mark(), bad: over,
+        label: !st ? 'Spent this pay period' : !over ? 'Safe today' : st.pot <= 0 ? 'Nothing to spend' : 'Over budget', sub: st && `${plural(st.daysLeft, 'day')} to payday`,
+        value: amount(!st ? sum(spentOnly(v.items)) : over && st.pot > 0 ? Math.floor(st.leftInPeriod < 0 ? st.leftInPeriod : st.leftToday) : spare), left: st && st.daily > 0 ? spare / st.daily : undefined },
       head: [
         h('div.title-row', null, h('button.lockup', { id: 'logo', 'aria-label': 'Spend', onclick: (ev) => { const n = ev.currentTarget; n.classList.remove('flip'); void n.offsetWidth; n.classList.add('flip'); } }, window.SpendLogo.mark(), window.SpendLogo.word()),
           h('button.round', { id: 'hide', 'aria-label': A.hidden() ? 'Show amounts' : 'Hide amounts', onclick: () => A.toggleHidden() }, icon(A.hidden() ? 'eyeoff' : 'eye')),
@@ -370,7 +374,7 @@
     const out = spentOnly(shown);
     return [
       h('p.sub.count', { id: 'count' }, `${plural(shown.length, 'transaction')} · `, amount(sum(out)), q ? ' across all time' : ''),
-      ...[...days].map(([date, group]) => h('section.day-group', null,
+      ...[...days].map(([date, group]) => h('section.day-group', { 'data-date': date, 'data-total': String(sum(spentOnly(group))) },
         h('h3', null, h('button.day-link', { onclick: () => A.open('day', date) }, dayName(date), icon('right')), amount(sum(spentOnly(group)))), h('div.card', null, list(group.map(txRow))))),
       !shown.length && (q || state.category || state.account || state.day
         ? empty('search', 'Nothing matches', 'Try another word, or clear the filters.')
@@ -426,6 +430,8 @@
     if (state.category) used.set(state.category, Infinity);
     const chip = (text, on, onclick, id) => h('button.chip', { 'aria-pressed': String(on), 'data-id': id, onclick }, text);
     return {
+      bar: { label: periodName(v.start), value: amount(sum(spentOnly(v.items))), dates: !grid && v.history.map(d => d.date),
+        act: !grid && h('button.round', { 'aria-label': 'Search', onclick() { search.focus({ preventScroll: true }); A.journey.toTop(); } }, icon('search')) },
       cls: strip(), head: [title('Activity'), periodNav(v),
         segmented([['list', 'List'], ['calendar', 'Calendar']], state.listView, (id) => { Object.assign(state, { listView: id, day: null, query: '' }); A.render(); }, 'Show as'),
         !grid && h('label.search', null, icon('search'), search), A.play.strip('activity')],
@@ -617,7 +623,14 @@
     const totals = periods.map(p => sum(spentOnly(v.all).filter(t => A.periodOf(t.date) === p)));
     const change = total - sum(spentOnly(v.before));
     const tale = T.story(v.all, state.settings, v.start, today());
+    const past = totals.slice(0, -1).filter(n => n > 0);
     return {
+      bar: { label: 'Spent in total', value: amount(total), names: { flow: 'Flow', 'pace-chart': 'Running total', cats: 'Categories', shops: 'Shops', trend: 'Past periods' }, at: {
+        flow: v.state && v.state.pot > 0 ? ['Left to spend', amount(Math.max(0, Math.round(v.state.leftInPeriod)))] : undefined,
+        trends: anyBefore ? [change > 0 ? 'More than last period' : 'Less than last period', amount(Math.round(Math.abs(change)))] : undefined,
+        cats: byCat.length ? [`Most on ${byCat[0].c.name.toLowerCase()}`, amount(byCat[0].value)] : undefined,
+        shops: shops.length ? [`Most at ${calm(shops[0].name)}`, amount(shops[0].total)] : undefined,
+        trend: past.length ? ['A typical period', amount(Math.round(past.reduce((a, n) => a + n, 0) / past.length))] : undefined } },
       cls: strip(), head: [title('Insights'), periodNav(v), h('div.hero-main', null, h('p.hero-label', null, 'Spent in total'), h('p.hero-number.small', { id: 'insight-total' }, amount(total)),
         anyBefore && h('p.hero-message.private', null, `${whole(Math.abs(change))} ${change > 0 ? 'more' : 'less'} than ${v.current ? 'this point last period' : 'the period before'}`)), A.play.strip('insights')],
       body: [
@@ -689,7 +702,21 @@
     const balances = L.balances(v.all, s), how = (b) => b.exact ? `From your bank’s text, ${A.ago(b.at)}` : 'Estimated now';
     const bill = (s.debts || []).find(d => d.id === 'card-bill'), split = L.cardBill(v.all, s, today());
     const held = v.state && v.state.fromBalance;
+    const goals = s.goals || [], caps = Object.entries(s.limits || {}).filter(([id]) => category(id).id === id);
+    const within = caps.filter(([id, cap]) => sum(spentOnly(v.items).filter(t => t.category === id)) <= cap).length;
+    // Each row of "Where your salary goes" takes its share off the salary as you pass it.
+    let kept = s.salary;
+    const steps = s.salary && v.pot !== null && [{ label: 'Your salary', value: amount(s.salary), hue: 150 },
+      ...parts.map(([name, n, , hue]) => { kept -= n; return { label: `After ${/^Savings$/.test(name) ? 'savings' : name.charAt(0).toLowerCase() + name.slice(1)}`, value: amount(kept), share: n / s.salary, hue }; })];
+    if (steps && steps.length > 1) {
+      Object.assign(steps[steps.length - 1], { value: amount(v.pot) }, held && v.pot < kept - .5 && { label: 'Held to what’s in your account' });
+      steps[0].share = 0; steps.push({ share: Math.max(0, v.pot) / s.salary, hue: 150 });
+    }
+    const pot = { label: 'To spend this pay period', value: v.pot === null ? '–' : amount(v.pot) };
     return {
+      bar: { money: Object.assign({}, pot, steps && steps.length > 1 ? { steps } : { at: {} }),
+        bills: Object.assign({}, pot, { names: { upcoming: 'Coming up', debts: 'Debts', subs: 'Subscriptions' }, at: { upcoming: pot && [pot.label, pot.value], debts: ['Left to pay', amount(owed)], subs: ['Subscriptions a month', amount(Math.round(monthly))] } }),
+        goals: Object.assign({}, pot, { names: { goals: 'Goals' }, at: { goals: goals.length ? ['Saved so far', amount(Math.floor(goals.reduce((a, g) => a + L.goalSaved(g), 0)))] : undefined, limits: caps.length ? ['Limits', `${within} of ${caps.length} on track`] : undefined } }) }[state.planTab],
       cls: strip(), head: [title('Plan'), h('div.hero-main', null, h('p.hero-label', null, 'To spend this pay period'),
         h('p.hero-number.small', { id: 'plan-pot' }, v.pot === null ? '–' : counting('pot', v.pot)),
         h('p.hero-message', null, v.pot === null ? 'Start with your salary or your balance.' : held ? `${periodName(v.start)}, held to what’s in your account` : `${periodName(v.start)}, after everything below`)),

@@ -433,6 +433,6 @@
     }, 700);
   }
 
-  A.play = { act: (...a) => current && current.act(...a), face: (how) => X.bust(game().who, how, game().wear), tapRoom, says, playing, game, room, hud, questCard, pickCard, setupStep, check, put, nameOf, wearing: () => game().wear, strip, portrait: () => X.portrait(game().who, 'happy', undefined, game().wear) };
+  A.play = { act: (...a) => current && current.act(...a), face: (how) => X.bust(game().who, how, game().wear), tapRoom, says, playing, game, room, hud, questCard, pickCard, setupStep, check, put, nameOf, wearing: () => game().wear, strip, faceNow: (st) => X.bust(game().who, mood(st, read()), game().wear), portrait: () => X.portrait(game().who, 'happy', undefined, game().wear) };
   A.screens.den = den;
 })(window.App);

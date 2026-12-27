@@ -477,9 +477,9 @@ legend { padding: 0; font-size: 14px; font-weight: 600; color: var(--muted); }
 .enter .body > :nth-child(5) { animation-delay: 200ms; }
 .enter .body > :nth-child(n+6) { animation-delay: 250ms; }
 .enter .day span { transform-origin: bottom; animation: grow .5s cubic-bezier(.3, 1.3, .5, 1) both; animation-delay: calc(var(--i) * 15ms + .15s); }
-.enter .meter-fill { transform-origin: left; animation: stretch .7s .25s cubic-bezier(.2, .8, .25, 1) both; }
-.enter .line-chart { animation: wipe 1s .2s ease-out both; }
-.enter .col-track span { transform-origin: bottom; animation: grow .55s cubic-bezier(.3, 1.3, .5, 1) both; animation-delay: calc(var(--i) * 70ms + .2s); }
+.meter-fill.draw { transform-origin: left; animation: stretch .7s .25s cubic-bezier(.2, .8, .25, 1) both; }
+.line-chart.draw { animation: wipe 1s .2s ease-out both; }
+.columns.draw .col-track span { transform-origin: bottom; animation: grow .55s cubic-bezier(.3, 1.3, .5, 1) both; animation-delay: calc(var(--i) * 70ms + .2s); }
 .enter .badge { animation: pop .45s .18s cubic-bezier(.3, 1.7, .5, 1) both; }
 .tabbar [aria-current] .icon { animation: bounce .5s ease; }
 .tabbar .add .icon { transition: rotate .25s cubic-bezier(.3, 1.6, .5, 1); }
@@ -560,7 +560,7 @@ li.leaving { animation: leave .24s ease-in forwards; }
 .flow-name { font-size: 14.5px; font-weight: 550; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .flow-value { display: flex; align-items: baseline; gap: 8px; font-size: 14px; line-height: 1.3; }
 .flow-value .sub { font-size: 12.5px; }
-.enter .flow-art { animation: wipe .9s .15s ease-out both; }
+.flow-art.draw { animation: wipe .9s .15s ease-out both; }
 
 /* ── Limits, goals and debts over time ──────────────────────── */
 .meter.limit { position: relative; overflow: visible; }
@@ -713,7 +713,7 @@ button.pace-line > .icon, .head-link > .icon, .day-link .icon, .sum-row > .icon 
 .gantt-name b { font-weight: 550; font-size: 14.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .gantt-bar { height: 12px; border-radius: 6px; background: var(--sunk); }
 .gantt-bar i { display: block; height: 100%; border-radius: 6px; background: var(--accent); }
-.enter .gantt-bar i { transform-origin: left; animation: stretch .7s .25s cubic-bezier(.2, .8, .25, 1) both; }
+.gantt-bar.draw i { transform-origin: left; animation: stretch .7s .25s cubic-bezier(.2, .8, .25, 1) both; }
 .gantt-ends { display: flex; justify-content: space-between; padding-left: 114px; font-size: 12px; color: var(--muted); }
 .squares { display: flex; flex-wrap: wrap; gap: 5px; }
 .squares i { width: 17px; height: 17px; border-radius: 5px; background: var(--sunk); }
@@ -787,8 +787,8 @@ h2 .icon { width: 20px; height: 20px; }
 .confetti i { width: 9px; height: 9px; }
 .cal-day { border-radius: 4px; }
 .cal-day.over::before, .cal-key.over::before, .cal-day .due, .cal-key.due::before { border-radius: 0; }
-.enter .meter-fill, .enter .gantt-bar i { animation-timing-function: steps(12); }
-.enter .col-track span { animation-timing-function: steps(9); }
+.meter-fill.draw, .gantt-bar.draw i { animation-timing-function: steps(12); }
+.columns.draw .col-track span { animation-timing-function: steps(9); }
 .enter .day span { animation-timing-function: steps(7); }
 .tabbar .icon.pix { width: 22px; height: 22px; }
 .tabbar .add .icon.pix { width: 26px; height: 26px; }
@@ -1031,3 +1031,52 @@ h1.with-logo { display: flex; align-items: center; gap: 10px; }
   #boot *, .lockup * { animation: none !important; }
   #boot .asleep { display: none; }
 }
+
+/* ── Scrolling: the header folds into a bar ─────────────────── */
+.bar { position: fixed; inset: 0 0 auto; z-index: 6; padding: env(safe-area-inset-top) max(12px, 50% - 288px) 0; color: var(--on-hero);
+  background: linear-gradient(color-mix(in oklab, var(--hero-2) 88%, transparent), color-mix(in oklab, var(--hero) 80%, transparent));
+  -webkit-backdrop-filter: blur(22px) saturate(180%); backdrop-filter: blur(22px) saturate(180%);
+  box-shadow: inset 0 -1px 0 var(--hero-line), 0 14px 30px -18px oklch(0 0 0 / .6);
+  opacity: 0; translate: 0 -14px; visibility: hidden; transition: opacity .2s, translate .28s cubic-bezier(.2, .8, .25, 1), visibility 0s .28s; }
+.bar.on { opacity: 1; translate: 0 0; visibility: visible; transition-delay: 0s; }
+.bar :focus-visible { outline-color: var(--on-hero); }
+.bar button { color: inherit; }
+.bar-row { display: flex; align-items: center; gap: 6px; min-height: 54px; }
+.bar .round { background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+.bar-main { flex: 1; min-width: 0; min-height: 54px; justify-content: flex-start; gap: 10px; padding: 0 6px; background: none; box-shadow: none; border-radius: 16px; text-align: left; font-weight: 400; }
+.bar-main > .icon { width: 18px; height: 18px; opacity: .6; flex: none; }
+.bar-main > :is(canvas, .art, .px) { flex: none; width: 40px; height: auto; }
+.bar-main > svg:first-child { flex: none; width: 34px; height: 34px; }
+.bar-text { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.bar-names { min-width: 0; display: flex; flex-direction: column; }
+.bar-sub { font-size: 12.5px; line-height: 1.25; color: var(--hero-soft); white-space: nowrap; }
+.bar-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; font-weight: 550; }
+.bar-value { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: Jersey, Onest, system-ui, sans-serif; font-size: 27px; line-height: 1; }
+.bar-value .amt { font-weight: 400; }
+.bar-value.bad { color: var(--hot); }
+.bar-left { height: 4px; margin: 0 -12px; background: var(--hero-line); }
+.bar-left i { display: block; height: 100%; background: var(--glow); }
+/* The pay period, one bar a day. Tall enough to grab. */
+.bar-days { display: flex; height: 44px; padding: 4px 4px 10px; touch-action: none; cursor: grab; -webkit-user-select: none; user-select: none; }
+.bar-days span { flex: 1; display: flex; align-items: flex-end; padding: 0 1px; background: linear-gradient(var(--hero-line), var(--hero-line)) bottom / calc(100% - 2px) 2px no-repeat; }
+.bar-days i { flex: 1; background: var(--on-hero); opacity: .42; transform-origin: bottom; transition: opacity .15s; }
+.bar-days .on i { background: var(--glow); opacity: 1; }
+.bar-days .on { box-shadow: 0 6px 0 -3px var(--glow); }
+.bar-days.held { cursor: grabbing; }
+.bar-chips { position: relative; display: flex; gap: 4px; margin: 0 -12px; padding: 0 12px 8px; overflow-x: auto; scrollbar-width: none; }
+.bar-chips::-webkit-scrollbar { display: none; }
+.bar-chips button { flex: none; min-height: 36px; padding: 0 14px; border-radius: 999px; background: none; box-shadow: none; font-size: 14px; font-weight: 550; white-space: nowrap; opacity: .78; transition: background .2s; }
+.bar-chips [aria-current] { background: var(--glow); color: var(--hero); opacity: 1; font-weight: 650; }
+.bar-steps { display: flex; gap: 2px; height: 10px; margin: 0 6px 12px; }
+.bar-steps i { flex: var(--w) 1 0; background: oklch(.8 .13 var(--ch)); transition: opacity .3s, scale .3s steps(4); transform-origin: bottom; }
+.bar-steps i:first-child { display: none; }
+.bar-steps .gone { opacity: .22; scale: 1 .4; }
+#breakdown .rows > li { transition: background .25s; }
+#breakdown .counted { background: color-mix(in oklab, var(--accent) 12%, transparent); box-shadow: -10px 0 0 color-mix(in oklab, var(--accent) 12%, transparent), 10px 0 0 color-mix(in oklab, var(--accent) 12%, transparent); }
+/* Reading: the tab bar keeps its icons and gives the labels' room back. */
+.tabbar, .tabbar button, .tabbar .pill { transition: min-height .28s cubic-bezier(.2, .8, .25, 1), height .28s cubic-bezier(.2, .8, .25, 1), translate .45s cubic-bezier(.3, 1.35, .5, 1); }
+.tabbar button > span { transition: opacity .18s, max-height .28s; max-height: 18px; overflow: hidden; }
+.tabbar.small button { min-height: 44px; }
+.tabbar.small .add { width: 54px; min-height: 44px; border-radius: 22px; }
+.tabbar.small .pill { height: 44px; }
+.tabbar.small button > span { opacity: 0; max-height: 0; }

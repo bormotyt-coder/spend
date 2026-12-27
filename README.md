@@ -136,6 +136,10 @@ are the interface; `sw.js` lets the app open offline.
 
 `logo.js` holds the wallet and wordmark as rows of pixels, and plays the opening animation. After changing it, run `node tools/make-icons.js` to redraw the Home Screen icons and launch screens. Shop logos are in `brands.js`, made by `tools/make-brands.js`; anything without one gets its first letter.
 
+## Scrolling
+
+`journey.js` folds each page's header into a slim bar and keeps it in step with where you are. A screen can return `bar` to say what goes in it; the options are listed at the top of that file. Without one, a page shows its title and main figure, plus shortcuts when it has three or more sections.
+
 ## Talking to your character
 
 Optional. It connects the app to Claude with your own Anthropic key, and the app walks you through it (**Ask** on Home).

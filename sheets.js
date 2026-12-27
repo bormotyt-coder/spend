@@ -729,8 +729,8 @@
 
     // 2. What to tap.
     const word = state.settings.currency;
-    const post = (body) => [
-      h('li', null, 'Tap ', b('New Blank Automation'), '. Search for ', b('Get Contents of URL'), ' and add it.'),
+    const post = (body, old = true) => [
+      h('li', null, old && ['Tap ', b('New Blank Automation'), '. '], 'Search for ', b('Get Contents of URL'), ' and add it.'),
       h('li', null, 'Tap ', b('URL'), ' and paste the ', b('Link'), '. Then open the action’s options with its small arrow.'),
       h('li', null, 'Set ', b('Method'), ' to ', b('POST'), ' and ', b('Request Body'), ' to ', b('JSON'), '.'),
       h('li', null, b('Add new field'), ', ', b('Text'), '. Name it ', h('code', null, 'p_token'), ' and paste the ', b('Key'), ' as its value.'),
@@ -739,10 +739,16 @@
     ];
     const HOW = {
       sms: () => [h('ol.steps', null,
+        h('li', null, 'Open the ', b('Shortcuts'), ' app, then ', b('Library'), ', ', b('Automation'), ', ', b('+'), ', and pick the one for receiving a message.'),
+        h('li', null, 'In the rule, tap the blue ', b('Sender'), ' on the left and change it to ', b('Message'), '. Make it contain ', h('code', null, word), ', which your bank’s texts include.'),
+        h('li', null, 'Tap the ', b('›'), ' beside “When I receive a message where”. Turn ', b('Automation'), ' on and ', b('Confirm Before Run'), ' off, or it will ask you every time.'),
+        h('li', null, 'Tap ', b('ⓘ'), ', then ', b('Privacy'), ', and turn on ', b('Allow Running When Locked'), '.'),
+        post(['For its value, pick ', b('Shortcut Input'), ' from the variables. Don’t type the words.'], false)),
+      h('details.trouble', { id: 'older' }, h('summary', null, 'iOS 26 or older'), h('ol.steps', null,
         h('li', null, 'Open the ', b('Shortcuts'), ' app, then ', b('Automation'), ', ', b('+'), ', ', b('Message'), '.'),
         h('li', null, 'Leave the sender empty. In ', b('Message Contains'), ' type ', h('code', null, word), ', which your bank’s texts include.'),
         h('li', null, 'Choose ', b('Run Immediately'), ', turn off ', b('Notify When Run'), ', then tap ', b('Next'), '.'),
-        post(['For its value, tap the field and pick ', b('Shortcut Input'), ' above the keyboard.'])),
+        post(['For its value, tap the field and pick ', b('Shortcut Input'), ' above the keyboard.']))),
       h('p.sub', null, `Any text with ${word} in it gets sent, not only your bank’s. One-time codes the app recognises are never stored.`)],
       pay: () => [h('p', null, 'For when your bank sends app notifications instead of texts. iPhones can’t read those, but they do notice when you tap to pay.'),
         h('ol.steps', null,
@@ -781,7 +787,7 @@
         ['Run it by hand. ', 'In Shortcuts, open the automation and press play. If it shows an error, the link or key is the problem.'],
         ['Check the two field names. ', 'They must be exactly p_token and p_body, all lower case.'],
         ['Method and body. ', 'Method is POST and Request Body is JSON.'],
-        ['It asks every time? ', 'Open the automation and choose Run Immediately.'],
+        ['It asks every time? ', 'Open the automation, tap Edit, then the › at the end of its first line, and turn off Confirm Before Run. On iOS 26 or older, choose Run Immediately instead.'],
         ['Made a new key? ', 'The old one stops working at once. Paste the new one into the automation.'],
         [`No ${word} in the text? `, 'Use a word that is always in your bank’s texts, such as Purchase or your card’s last four digits.'],
       ].map(([a, c]) => h('li', null, b(a), c)))),

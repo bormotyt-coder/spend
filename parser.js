@@ -16,7 +16,7 @@
   const CODES = 'USD|EUR|GBP|AED|SAR|QAR|KWD|BHD|OMR|JOD|EGP|ILS|NIS|INR|PKR|LKR|BDT|' +
     'RUB|UAH|BYN|KZT|UZS|GEL|AMD|AZN|TRY|PLN|CZK|HUF|RON|BGN|RSD|CHF|SEK|NOK|DKK|' +
     'CAD|AUD|NZD|SGD|HKD|CNY|JPY|KRW|THB|MYR|IDR|PHP|VND|ZAR|NGN|KES|MAD|BRL|MXN';
-  const WORDS = { 'rs.': 'INR', 'rs': 'INR', 'dhs': 'AED', 'dh': 'AED', 'руб.': 'RUB', 'руб': 'RUB' };
+  const WORDS = { 'rs.': 'INR', 'rs': 'INR', 'dhs': 'AED', 'dhs.': 'AED', 'dh': 'AED', 'dh.': 'AED', 'руб.': 'RUB', 'руб': 'RUB' };
   const SYMBOLS = {
     '$': 'USD', '€': 'EUR', '£': 'GBP', '₹': 'INR', '₽': 'RUB', '₪': 'ILS', '₦': 'NGN',
     '₺': 'TRY', '฿': 'THB', '₱': 'PHP', '₩': 'KRW', '¥': 'JPY', '₸': 'KZT', '₾': 'GEL',
@@ -24,7 +24,7 @@
   };
   const THREE_DECIMALS = new Set(['KWD', 'BHD', 'OMR', 'JOD']);
 
-  const CUR = `(?:\\b(?:${CODES})(?![A-Za-z])|(?<![A-Za-z])(?:rs\\.?|dhs?|руб\\.?)(?![A-Za-zА-Яа-я])|[$€£₹₽₪₦₺฿₱₩¥₸₾֏₴])`;
+  const CUR = `(?:\\b(?:${CODES})(?![A-Za-z])|(?<![A-Za-z])(?:rs\\.?|dhs?\\.?|руб\\.?)(?![A-Za-zА-Яа-я])|[$€£₹₽₪₦₺฿₱₩¥₸₾֏₴])`;
   const NUM = `\\d(?:[\\d,.\\u00a0\\u202f]|[ ](?=\\d{3}(?!\\d)))*`;
   const AMOUNT_RE = new RegExp(`(${CUR})\\s?(${NUM})|(?<![\\d.,])(${NUM})\\s?(${CUR})`, 'gi');
 
@@ -118,8 +118,25 @@
     return '';
   }
 
+  // Written by the Apple Pay automation: "Apple Pay: AED 45.00 at Shop with My Card".
+  // How the amount is written depends on the phone, so a bare number will do.
+  function parseWallet(t) {
+    const m = /^apple\s*pay\s*:\s*([\s\S]*?)\s*\bat\s+([\s\S]*?)(?:\s+with\s+([\s\S]*))?$/i.exec(t);
+    if (!m) return null;
+    const found = findAmount(m[1]) || { amount: null, currency: null };
+    if (found.amount === null) {
+      const n = new RegExp(NUM).exec(m[1]);
+      if (n) found.amount = toNumber(n[0], null) || null;
+    }
+    const card = m[3] || '';
+    return Object.assign({ kind: found.amount === null ? 'review' : 'expense', merchant: m[2].replace(/\s+/g, ' ').trim().slice(0, 60),
+      reason: found.amount === null ? 'Apple Pay gave no amount' : '', account: /credit/i.test(card) ? 'card' : /debit/i.test(card) ? 'debit' : '', wallet: true }, found);
+  }
+
   function parse(text) {
     const t = String(text || '').trim();
+    const wallet = parseWallet(t);
+    if (wallet) return wallet;
     const account = /\bcredit\s*card\b|\bcr\.?\s*card\b/i.test(t) ? 'card'
       : /\bdebit\s*card\b|\baccount\b|\ba\/c\b|\bacct\b/i.test(t) ? 'debit' : '';
     const result = (kind, extra) => Object.assign(

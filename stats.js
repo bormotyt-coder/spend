@@ -97,5 +97,78 @@
     return found;
   }
 
-  return { daysBetween, days, streak, pace, shops, repeating };
+  // One purchase can be reported more than once. Marks the extra copy as not
+  // counted, unless you chose its type yourself. Changes the items it is given.
+  function tidy(items) {
+    const done = new Set();
+    const text = (t) => t.row.raw_text || '';
+    const mine = (t) => ((t.row.edits || {}).kind !== undefined);
+    const live = (t) => t.kind === 'expense' && t.value !== null && !done.has(t);
+    const drop = (t, reason) => { done.add(t); t.kind = 'ignored'; t.parsed = Object.assign({}, t.parsed, { reason }); };
+    // A split purchase, and the bank text for its first payment.
+    for (const p of items.filter(t => t.split && live(t))) {
+      const twin = items.find(t => !t.split && live(t) && !mine(t) && text(t).toLowerCase().includes(p.split.by)
+        && Math.abs(t.value - p.value) <= Math.max(1, p.value * 0.05) && Math.abs(daysBetween(p.date, t.date)) <= 3);
+      if (twin) drop(twin, 'First payment, already counted');
+    }
+    // The same tap seen by Apple Pay and by the bank.
+    for (const w of items.filter(t => t.parsed.wallet && live(t))) {
+      const twin = items.find(t => text(t) && !t.parsed.wallet && live(t) && t.value === w.value
+        && Math.abs(Date.parse(t.at) - Date.parse(w.at)) <= 30 * 6e4);
+      if (!twin) continue;
+      const touched = (t) => Object.keys(t.row.edits || {}).length > 0;
+      if (touched(w) && !touched(twin)) { drop(twin, 'Same purchase as Apple Pay'); done.add(w); }
+      else { drop(w, 'Same purchase as the bank text'); done.add(twin); }
+    }
+    return items;
+  }
+
+  // Looks like one purchase counted twice: typed in and texted, or the same shop
+  // charging the same amount twice in a day. You decide; `drop` is the one to leave out.
+  function doubles(items, settings, today) {
+    const no = new Set(settings.dismissed || []), used = new Set(), found = [];
+    const recent = items.filter(t => t.kind === 'expense' && t.value >= 5 && daysBetween(t.date, today) <= 14);
+    recent.forEach((a, i) => recent.slice(i + 1).forEach((b) => {
+      if (used.has(a) || used.has(b) || a.amount !== b.amount || a.currency !== b.currency) return;
+      const texts = [a, b].filter(t => t.row.raw_text);
+      const same = texts.length === 2 ? a.date === b.date && P.merchantKey(a.merchant) && P.merchantKey(a.merchant) === P.merchantKey(b.merchant)
+        : texts.length === 1 && Math.abs(daysBetween(a.date, b.date)) <= 1;
+      const key = [a.row.id, b.row.id].sort().join('+');
+      if (!same || no.has(key)) return;
+      used.add(a); used.add(b);
+      const later = a.at > b.at ? a : b;
+      const out = texts.length === 2 ? later : [a, b].find(t => t.split ? false : !t.row.raw_text) || texts[0];
+      found.push({ key, drop: out, keep: out === a ? b : a, typed: texts.length === 1 });
+    }));
+    return found;
+  }
+
+  // A subscription that charged more than your plan says.
+  function rises(items, settings, today) {
+    const no = new Set(settings.dismissed || []);
+    return (settings.subs || []).filter(s => !s.varies).map(sub => {
+      const t = items.filter(x => x.kind === 'expense' && x.value > sub.amount * 1.05 && x.value <= sub.amount * 1.6
+        && daysBetween(x.date, today) <= 35 && L.names(sub, `${x.merchant} ${x.row.raw_text || ''}`)
+        && !L.matchCommitment(settings, `${x.merchant} ${x.row.raw_text || ''}`, x.value)).sort((a, b) => b.date.localeCompare(a.date))[0];
+      return t && { key: `${sub.id}:${t.value}`, sub, now: t.value };
+    }).filter(r => r && !no.has(r.key));
+  }
+
+  // How a finished pay period went. items: that period's. Null if there is too little to say.
+  function recap(items, settings, start) {
+    const spent = items.filter(t => t.kind === 'expense' && t.value !== null);
+    if (spent.length < 5) return null;
+    const list = days(items, settings, start, L.addDays(L.shiftPeriod(start, 1), -1));
+    const pot = L.potFor(items, settings, start);
+    const by = {};
+    // Loans and bills are always big. What you chose to spend on says more.
+    const fixed = new Set(L.FIXED.map(([id]) => id));
+    const chosen = spent.filter(t => !fixed.has(t.category));
+    for (const t of chosen.length ? chosen : spent) by[t.category] = (by[t.category] || 0) + t.value;
+    const [category, amount] = Object.entries(by).sort((a, b) => b[1] - a[1])[0];
+    return { spent: spent.reduce((a, t) => a + t.value, 0), left: pot > 0 ? pot - list[list.length - 1].total : null,
+      top: { category, amount }, days: list.filter(d => d.allowance !== null).length, inside: list.filter(d => d.allowance !== null && !d.over).length };
+  }
+
+  return { daysBetween, days, streak, pace, shops, repeating, tidy, doubles, rises, recap };
 });

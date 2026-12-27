@@ -21,6 +21,14 @@
   }
 
   // ── Add or edit a transaction ──────────────────────────────
+  const LATER = { tabby: 'Tabby', tamara: 'Tamara' };
+  const ABOUT = {
+    refund: 'A shop gave you money back. It comes off your spending.',
+    income: 'Salary, or someone paid you. It’s added to your account balance, not to your daily amount.',
+    ignored: 'Keeps the text but leaves it out of every number. Use it for money moved between your own accounts.',
+  };
+  const and = (list) => list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}` : list[0];
+
   function entry(t, preset = {}) {
     const s = state.settings;
     const raw = t && t.row.raw_text;
@@ -29,7 +37,8 @@
     const guess = (m) => P.categorize(m, s.rules, raw);
     const startCat = t ? t.category : guess(preset.merchant || '');
 
-    const amt = moneyInput('amount', t ? t.amount : preset.amount, { 'aria-label': 'Amount', class: 'big-input' });
+    const was = t && t.split;                      // already a Tabby or Tamara purchase
+    const amt = moneyInput('amount', was ? was.total : t ? t.amount : preset.amount, { 'aria-label': 'Amount', class: 'big-input' });
     const cur = input('currency', { value: t ? t.currency : s.currency, maxlength: 3, autocapitalize: 'characters', 'aria-label': 'Currency' });
     const where = input('merchant', { value: t ? t.merchant : preset.merchant || '', maxlength: 60, placeholder: 'Shop or person', list: 'known-shops' });
     const date = input('date', { type: 'date', value: t ? t.date : today() });
@@ -40,14 +49,53 @@
     const alwaysRow = h('label.check', { id: 'remember-row' }, always, alwaysText);
     const picker = categoryPicker(startCat, () => { picked = true; update(); });
     const changed = () => picked && picker.value() !== (t ? t.category : guess(where.value.trim()));
-    let side = t ? t.account : preset.account || s.defaultAccount;
-    const paidWith = segmented([['debit', 'Debit account'], ['card', 'Credit card']], side, (v) => { side = v; }, 'Paid with');
+    const account = t ? t.account : s.defaultAccount;    // what a split purchase's first part comes out of
+    let side = was ? was.by : t ? t.account : preset.account || s.defaultAccount;
+    let count = was ? was.parts : 4;
+    const splitId = was ? was.id : newId();
+    // A text about Tabby only shows the first payment, so work out the full price from it.
+    const firstOnly = !was && raw && t.amount !== null && /tabby|tamara/i.test(raw);
+    let guessed = false;
+    const fullPrice = () => {
+      const typed = amountFrom(amt.value, s.currency);
+      if (firstOnly && LATER[side] && (guessed || typed === t.amount)) { guessed = true; amt.value = String(Math.round(t.amount * count * 100) / 100); }
+      else if (guessed && !LATER[side]) { guessed = false; amt.value = String(t.amount); }
+    };
+    amt.addEventListener('input', () => { guessed = false; update(); });
+    date.addEventListener('input', () => update());
+    const paidWith = segmented([['debit', 'Debit'], ['card', 'Credit'], ['tabby', 'Tabby'], ['tamara', 'Tamara']], side, (v) => {
+      side = v;
+      fullPrice();
+      if (LATER[v] && !picked && picker.value() === 'loans') picker.set('shopping');   // what you bought, not how
+      update();
+    }, 'Paid with');
+    const parts = segmented([['3', '3'], ['4', '4'], ['6', '6'], ['8', '8'], ['12', '12']], String(count), (v) => { count = Number(v); fullPrice(); update(); }, 'Number of payments');
+    const splitNote = h('p.private', { id: 'split-note', 'aria-live': 'polite' });
+    const splitBox = h('div.split-box', { id: 'split' }, h('span.sub', null, 'Enter the full price above. Split into how many payments?'), parts, splitNote);
+    const about = h('p.sub.center', { id: 'about-type' });
+    const plan = (total) => L.split(total, count, date.value || today(), s.cardDay || 21, s.payday);
     const mark = h('span.mark');
     let marked;
     function update() {
       const found = window.SpendBrands.find(where.value);
       if (found !== marked) { marked = found; mark.replaceChildren(found ? A.logo(where.value) : ''); }
       paidWith.hidden = kind === 'income' || kind === 'ignored';
+      for (const b of paidWith.children) b.hidden = kind !== 'expense' && !!LATER[b.dataset.value];
+      if (kind === 'refund' && LATER[side]) {
+        side = account;
+        fullPrice();
+        for (const b of paidWith.children) b.setAttribute('aria-pressed', String(b.dataset.value === side));
+      }
+      about.hidden = !ABOUT[kind];
+      about.textContent = ABOUT[kind] || '';
+      splitBox.hidden = !(kind === 'expense' && LATER[side]);
+      const total = amountFrom(amt.value, s.currency);
+      if (total === null) splitNote.textContent = '';
+      else {
+        const p = plan(total), days = L.occurrences(Object.assign({ every: 'month' }, p), p.next, '9999-12-31');
+        const when = !date.value || date.value === today() ? 'today' : `on ${A.shortDate(date.value)}`;
+        splitNote.textContent = `${money(p.first)} ${when}, then ${money(p.each)} ${days.length <= 3 ? `on ${and(days.map(A.shortDate))}` : `a month until ${A.monthYear(days[days.length - 1])}`}. Only the first counts now. The rest is set aside from those salaries.`;
+      }
       alwaysRow.hidden = !(P.merchantKey(where.value) && changed());
       alwaysText.textContent = `Always use ${category(picker.value()).name} for ${where.value.trim()}`;
       picker.box.hidden = kind === 'income' || kind === 'ignored';
@@ -62,23 +110,27 @@
     sheet({
       id: 'entry', title: t ? 'Edit' : 'Add',
       body: [
-        segmented([['expense', 'Spent'], ['refund', 'Refund'], ['income', 'Money in'], ['ignored', 'Ignore']], kind, (k) => { kind = k; update(); }, 'Type'),
+        segmented([['expense', 'Spent'], ['refund', 'Refund'], ['income', 'Received'], t && ['ignored', 'Don’t count']].filter(Boolean), kind, (k) => { kind = k; update(); }, 'Type'),
+        about,
         h('div.big-amount', null, cur, amt),
+        h('div.paid', null, paidWith, splitBox),
         raw && h('blockquote.private', null, raw),
         picker.box, alwaysRow,
         h('div.where', null, field('Where', where), mark), h('datalist', { id: 'known-shops' }, known),
-        paidWith,
         h('div.pair', null, field('Date', date), field('Note', note)),
+        !t && h('button.link', { id: 'entry-paste', onclick(ev) { ev.currentTarget.closest('dialog').close(); paste(); } }, icon('paste'), 'Paste a bank text instead'),
       ],
       submit: 'Save',
       async onSubmit() {
         const currency = cur.value.trim().toUpperCase();
         if (!currencyOk(currency)) return 'Currency is a 3-letter code, like AED.';
-        const amount = amountFrom(amt.value, currency);
+        let amount = amountFrom(amt.value, currency);
         if (amount === null && kind !== 'ignored') return 'Enter an amount above zero.';
         if (!date.value) return 'Pick a date.';
         const merchant = where.value.trim();
         const key = P.merchantKey(merchant);
+        const splitting = kind === 'expense' && LATER[side];
+        if (splitting && currency !== s.currency) return `Enter the full price in ${s.currency}, so I can set aside the later payments.`;
         const cat = picker.value();
         const remember = !!key && changed() && always.checked;
         const rules = remember ? Object.assign({}, s.rules, { [key]: cat }) : s.rules;
@@ -87,20 +139,38 @@
         // improvements still reach the untouched fields.
         const parsed = t ? t.parsed : {};
         const edits = Object.assign({}, t ? t.row.edits : {});
+        // The later payments live in your plan, tied to this purchase by id.
+        const all = state.settings.debts || [];
+        let debts = null;
+        if (splitting) {
+          const bnpl = { id: splitId, by: side, total: amount, parts: count }, p = plan(amount);
+          const same = was && JSON.stringify(was) === JSON.stringify(bnpl) && merchant === t.merchant && date.value === t.date;
+          if (!same) {
+            debts = [...all.filter(d => d.id !== splitId), { id: splitId, type: 'bnpl', split: true, name: merchant || LATER[side], amount: p.each, every: 'month', next: p.next, count: p.count, match: side }];
+          }
+          edits.bnpl = bnpl;
+          amount = p.first;
+        } else if (was) {
+          delete edits.bnpl;
+          debts = all.filter(d => d.id !== was.id);
+        }
+        const paidFrom = LATER[side] ? account : side;
         const keep = (name, value, fallback) => { if (value === fallback || value === null) delete edits[name]; else edits[name] = value; };
         keep('amount', amount, parsed.amount);
         keep('currency', currency, parsed.currency);
         keep('merchant', merchant, parsed.merchant ?? '');
         keep('kind', kind, parsed.kind ?? 'expense');
         keep('note', note.value.trim(), '');
-        if (side === (parsed.account || (raw ? s.defaultAccount : null))) delete edits.account;
-        else if (parsed.account !== 'cardpay') edits.account = side;
+        if (paidFrom === (parsed.account || (raw ? s.defaultAccount : null))) delete edits.account;
+        else if (parsed.account !== 'cardpay') edits.account = paidFrom;
         if (raw) keep('date', date.value, A.localDate(new Date(t.row.received_at)));
         else delete edits.date;
-        if (remember) delete edits.category;
+        if (splitting) edits.category = cat;
+        else if (remember) delete edits.category;
         else if (changed()) keep('category', cat, P.categorize(merchant, rules, raw));
 
-        if (remember) await A.save({ rules });
+        // The plan first: trying again after a failure replaces it, never doubles it.
+        if (remember || debts) await A.save(Object.assign({}, remember && { rules }, debts && { debts }));
         if (!t) state.fresh.add(await S.add({ source: 'manual', edits, received_at: atNoon(date.value) }));
         else {
           state.fresh.add(t.row.id);
@@ -111,15 +181,17 @@
         state.period = A.periodOf(date.value);
         await A.refresh();
         if (!t) A.burst();
-        toast('Saved');
+        toast(splitting ? `Saved. ${plan(1).count} more payments are in your plan.` : 'Saved');
       },
       remove: t && (async () => {
         const line = document.querySelector(`main [data-row="${CSS.escape(t.row.id)}"]`);
         if (line && !A.calm()) { line.classList.add('leaving'); await new Promise(done => setTimeout(done, 240)); }
+        const later = was && (state.settings.debts || []).find(d => d.id === was.id);
+        if (later) await A.save({ debts: state.settings.debts.filter(d => d !== later) });
         await S.remove(t.row.id);
         await A.refresh();
         setTimeout(() => toast('Deleted', { label: 'Undo', async run() {
-          try { await S.add(t.row); await A.refresh(); } catch (e) { toast(`Could not restore: ${e.message}`); }
+          try { if (later) await A.save({ debts: [...(state.settings.debts || []).filter(d => d.id !== later.id), later] }); await S.add(t.row); await A.refresh(); } catch (e) { toast(`Could not restore: ${e.message}`); }
         } }), 0);
       }),
     });
@@ -130,7 +202,7 @@
     const box = h('textarea', { name: 'text', rows: 5, placeholder: 'Paste one text, or several with an empty line between them.' });
     const list = h('ul.rows', { id: 'paste-preview' });
     let found = [];
-    const WHAT = { expense: 'Spent', income: 'Money in', refund: 'Refund', review: 'Needs a look', ignored: 'Not counted' };
+    const WHAT = { expense: 'Spent', income: 'Received', refund: 'Refund', review: 'Needs a look', ignored: 'Not counted' };
     box.addEventListener('input', () => {
       found = box.value.split(/\n\s*\n/).map(x => x.trim()).filter(Boolean).slice(0, 100).map(text => {
         const r = P.parse(text);
@@ -178,7 +250,9 @@
           ? ['Yes.', `It fits in today, with ${whole(now.leftToday - price)} to spare.`, 'good']
           : ['You can, but it costs you.', `It takes ${days} from ${whole(usual)} down to ${whole(perDay)}.`, 'warn'];
       answer.replaceChildren(h(`p.verdict.${tone}`, null, verdict), h('p', null, line), A.meter(price / Math.max(1, now.leftInPeriod), after < 0),
-        h('p.sub', null, `${Math.round(price / Math.max(1, now.leftInPeriod) * 100)}% of the ${whole(Math.max(0, now.leftInPeriod))} you have left`));
+        h('p.sub', null, `${Math.round(price / Math.max(1, now.leftInPeriod) * 100)}% of the ${whole(Math.max(0, now.leftInPeriod))} you have left`),
+        price > now.leftToday && price >= 40 && h('button.wide', { id: 'afford-split', onclick(ev) { ev.currentTarget.closest('dialog').close(); entry(null, { amount: price, account: 'tabby' }); } },
+          `Or split in 4: ${money(L.split(price, 4, today(), 21, state.settings.payday).first)} now`));
     }
     amt.addEventListener('input', think);
     think();
@@ -267,7 +341,7 @@
             : field('How often', select('every', [['month', 'Monthly'], ['year', 'Yearly']], x.every))),
         !debt && field('A renewal date', input('next', { type: 'date', value: x.next || '' })),
         debt && h('p.sub', null, `Months still to pay. Each is counted on the ${L.ordinal(s.cardDay || 21)}.`),
-        debt && h('p.sub', null, "For a card instalment, set the original purchase to Ignore if it's in your activity, so it isn't counted twice."),
+        debt && h('p.sub', null, "For a card instalment, set the original purchase to Don’t count if it's in your activity, so it isn't counted twice."),
         field('Word in the bank text', input('match', { value: x.match || '', maxlength: 40, placeholder: 'Uses the name if empty' })),
       ];
     }
@@ -297,7 +371,7 @@
             const count = Number(e.count.value);
             if (!Number.isInteger(count) || count < 1 || count > 480) return 'Months left is a whole number, 1 to 480.';
             // Keep the original schedule, and its history, unless you changed it.
-            if (!existing || existing.every !== 'month' || e.count.value !== shown.count) Object.assign(value, schedule(count));
+            if (!existing || existing.every !== 'month' || e.count.value !== shown.count) Object.assign(value, reschedule(existing, count));
           } else value.next = e.next.value;
         }
         if (!existing && kind !== 'debt') value.since = A.periodOf(today());
@@ -404,6 +478,8 @@
 
   // ── Several at once (setup) ────────────────────────────────
   const schedule = (left) => L.monthly(left, state.settings.cardDay || 21, today(), state.settings.payday);
+  // A purchase split this pay period has already paid its share of it.
+  const reschedule = (x, left) => x && x.split && x.next > today() ? { next: x.next, count: left } : schedule(left);
 
   const PLANS = {
     loan: { legend: 'Bank loan', each: 'Each month', left: 'Months left', hint: 'Car, personal…', add: 'Add a loan' },
@@ -418,7 +494,7 @@
     const rows = [];
     const unpaid = (x) => L.occurrences(x, today(), '9999-12-31').length;
     // Saved with a date picked by hand, so nothing falls in this pay period.
-    const skipsNow = (x) => !L.occurrences(x, A.periodOf(today()), L.shiftPeriod(A.periodOf(today()), 1)).length;
+    const skipsNow = (x) => !x.split && !L.occurrences(x, A.periodOf(today()), L.shiftPeriod(A.periodOf(today()), 1)).length;
     function add(x) {
       const left = x ? unpaid(x) : '';
       const who = x && /tamara/i.test(`${x.match} ${x.name}`) ? 'tamara' : x && !/tabby/i.test(`${x.match} ${x.name}`) ? 'other' : 'tabby';
@@ -459,7 +535,7 @@
           match: x && x.match ? x.match : label.toLowerCase(),
         });
         // Keep a plan's own dates unless how many are left has changed.
-        if (!x || x.every !== 'month' || skipsNow(x) || inputs.count.value !== shown) Object.assign(value, schedule(count));
+        if (!x || x.every !== 'month' || skipsNow(x) || inputs.count.value !== shown) Object.assign(value, reschedule(x, count));
         mine.push(value);
       }
       return { debts: [...(state.settings.debts || []).filter(d => d.type !== kind), ...mine] };
@@ -538,7 +614,7 @@
   }
 
   // ── Make it yours ──────────────────────────────────────────
-  const CARDS = { money: 'Your money', watch: 'Watch list', pace: 'Streak and pace', upcoming: 'Coming up', limits: 'Limits', goals: 'Savings goals', recent: 'Latest activity' };
+  const CARDS = { watch: 'Watch list', limits: 'Limits', upcoming: 'Coming up', pace: 'Streak and pace', money: 'Your money', goals: 'Savings goals', recent: 'Latest activity' };
   function homeLayout() {
     let on = A.homeCards().filter(id => CARDS[id]);
     const list = h('ul.rows');
@@ -617,36 +693,104 @@
     });
   }
 
-  function shortcut() {
+  // Automatic purchases, step by step: get a key, build the automation, see the
+  // first one arrive. `way` is 'sms' or 'pay' (Apple Pay).
+  function shortcut(way = 'sms') {
     const err = h('p.err', { role: 'alert' });
-    const keys = h('div', { id: 'key-box' });
+    if (!S.user) {
+      sheet({ id: 'shortcut', title: 'Automatic purchases', body: [
+        h('p', null, 'Your iPhone can send each bank text to Spend the moment it arrives, so you never type a purchase in.'),
+        S.cloudAvailable ? [h('p.sub', null, 'First sign in, so there is somewhere to send them.'),
+          h('button.primary', { id: 'auto-sign-in', onclick(ev) { ev.currentTarget.closest('dialog').close(); account(); } }, 'Sign in or create an account')]
+          : h('p.sub', null, 'Sync isn’t available right now. Check your connection and reopen the app.')] });
+      return;
+    }
+    const b = (t) => h('b', null, t);
     const copy = (label, value) => h('div.copy', null, h('span', null, label), h('code', null, value), h('button.chip', { async onclick() {
       try { await navigator.clipboard.writeText(value); toast('Copied'); } catch { toast('Copy failed. Press and hold the text.'); }
     } }, 'Copy'));
+
+    // 1. The link and key.
+    const keys = h('div', { id: 'key-box' });
+    const had = state.settings.keyMade || A.lastText();
     const make = h('button.primary', { id: 'new-key', async onclick() {
-      if (!confirm('Create a new key? A Shortcut using an older key stops working.')) return;
+      if (had && !confirm('Create a new key? Automations using the old one stop working until you paste in the new one.')) return;
+      make.disabled = true;
       try {
         const token = await S.newKey();
         err.textContent = '';
-        keys.replaceChildren(h('p.sub', null, 'Copy these now. The key is shown only once.'),
-          copy('URL', S.endpoint), copy('apikey', S.apiKey), copy('p_token', token),
-          h('button', { id: 'test-key', async onclick() {
+        keys.replaceChildren(copy('Link', S.endpoint), copy('Key', token),
+          h('p.sub', null, 'The key is shown only once. Keep this page open while you do step 2.'),
+          h('button.wide', { id: 'test-key', async onclick() {
             try { await S.testKey(token); err.textContent = ''; toast('Connection works'); } catch (e) { err.textContent = e.message; }
-          } }, 'Check connection'));
+          } }, 'Check the link and key'));
+        make.hidden = true;
+        await A.save({ keyMade: today() });
       } catch (e) { err.textContent = e.message; }
-    } }, icon('key'), 'Create Shortcut key');
-    const b = (t) => h('b', null, t);
-    sheet({ id: 'shortcut', title: 'Automatic bank texts', body: [
-      h('p', null, 'An automation on your iPhone forwards each bank text here. The key can only add texts, never read them.'),
-      make, keys, err,
-      h('ol.steps', null,
-        h('li', null, 'Open Shortcuts, then ', b('Automation'), ', ', b('+'), ', ', b('Message'), '.'),
-        h('li', null, 'Set ', b('Message Contains'), ' to a phrase every bank text has, or pick the bank as ', b('Sender'), ' if it is a contact.'),
-        h('li', null, 'Choose ', b('Run Immediately'), ', then ', b('New Blank Automation'), '.'),
-        h('li', null, 'Add ', b('Get Contents of URL'), ' and paste the URL.'),
-        h('li', null, 'Set Method to ', b('POST'), ' and add a header named ', b('apikey'), '.'),
-        h('li', null, 'Set Request Body to ', b('JSON'), ' with two text fields: ', b('p_token'), ', and ', b('p_body'), ' set to the ', b('Shortcut Input'), ' variable.')),
+      make.disabled = false;
+    } }, icon('key'), had ? 'Create a new key' : 'Create my key');
+
+    // 2. What to tap.
+    const word = state.settings.currency;
+    const post = (body) => [
+      h('li', null, 'Tap ', b('New Blank Automation'), '. Search for ', b('Get Contents of URL'), ' and add it.'),
+      h('li', null, 'Tap ', b('URL'), ' and paste the ', b('Link'), '. Then open the action’s options with its small arrow.'),
+      h('li', null, 'Set ', b('Method'), ' to ', b('POST'), ' and ', b('Request Body'), ' to ', b('JSON'), '.'),
+      h('li', null, b('Add new field'), ', ', b('Text'), '. Name it ', h('code', null, 'p_token'), ' and paste the ', b('Key'), ' as its value.'),
+      h('li', null, b('Add new field'), ', ', b('Text'), '. Name it ', h('code', null, 'p_body'), '. ', body),
+      h('li', null, 'Tap the tick or ', b('Done'), '.'),
+    ];
+    const HOW = {
+      sms: () => [h('ol.steps', null,
+        h('li', null, 'Open the ', b('Shortcuts'), ' app, then ', b('Automation'), ', ', b('+'), ', ', b('Message'), '.'),
+        h('li', null, 'Leave the sender empty. In ', b('Message Contains'), ' type ', h('code', null, word), ', which your bank’s texts include.'),
+        h('li', null, 'Choose ', b('Run Immediately'), ', turn off ', b('Notify When Run'), ', then tap ', b('Next'), '.'),
+        post(['For its value, tap the field and pick ', b('Shortcut Input'), ' above the keyboard.'])),
+      h('p.sub', null, `Any text with ${word} in it gets sent, not only your bank’s. One-time codes the app recognises are never stored.`)],
+      pay: () => [h('p', null, 'For when your bank sends app notifications instead of texts. iPhones can’t read those, but they do notice when you tap to pay.'),
+        h('ol.steps', null,
+          h('li', null, 'Open the ', b('Shortcuts'), ' app, then ', b('Automation'), ', ', b('+'), ', ', b('Wallet'), ' (', b('Transaction'), ' on some versions).'),
+          h('li', null, 'Pick your cards, choose ', b('Run Immediately'), ', turn off ', b('Notify When Run'), ', then tap ', b('Next'), '.'),
+          post(['For its value, write this line, putting in ', b('Shortcut Input'), ' three times and tapping each one to choose which part it shows:',
+            h('span.recipe', null, 'Apple Pay: ', h('i', null, 'Amount'), ' at ', h('i', null, 'Merchant'), ' with ', h('i', null, 'Card or Pass'))])),
+        h('p.sub', null, 'It only sees taps in shops, not online or in-app payments. iPhones sometimes miss one, and a declined tap may show up too. Using both is fine: if the bank text arrives as well, the purchase counts once.')],
+    };
+    const how = h('div.how', { id: 'how' });
+    const show = (id) => how.replaceChildren(...HOW[id]());
+    show(way);
+
+    // 3. Did it work? Looks every few seconds while this is open.
+    const status = h('div.waiting', { id: 'auto-status', role: 'status' });
+    const opened = A.lastText();
+    let seen = opened;
+    const tell = () => {
+      const fresh = seen && seen !== opened;
+      status.classList.toggle('good', !!seen);
+      status.replaceChildren(h('span.badge', { style: { '--ch': seen ? '155' : '45' } }, icon(seen ? 'check' : 'clock')),
+        h('p', null, fresh ? 'It works. A purchase just arrived.' : seen ? `Connected. The last one came ${A.ago(seen)}.` : 'Waiting for your first one…'));
+    };
+    tell();
+    const box = sheet({ id: 'shortcut', title: 'Automatic purchases', body: [
+      status,
+      h('p', null, 'A one-time setup of about five minutes, done in Apple’s Shortcuts app. After that, purchases add themselves.'),
+      h('h3.step', null, h('i', null, '1'), 'Get your link and key'), h('p.sub', null, 'The key can only add purchases. It can’t read anything.'), make, keys, err,
+      h('h3.step', null, h('i', null, '2'), 'Build the automation'),
+      segmented([['sms', 'From bank texts'], ['pay', 'From Apple Pay']], way, show, 'Where from'), how,
+      h('h3.step', null, h('i', null, '3'), 'Try it'),
+      h('p', null, 'Unlock your iPhone and make a small purchase, or ask a friend to text you:'),
+      h('blockquote', null, `Purchase of ${word} 1.00 at Test Shop`),
+      h('p.sub', null, 'If iOS asks whether the automation may connect, allow it. Then come back here: the box at the top turns green when it arrives. Delete the test purchase afterwards.'),
     ] });
+    const look = async () => {
+      if (document.hidden) return;
+      try {
+        const at = await S.latestText();
+        if (at && at !== seen) { seen = at; tell(); A.burst(); A.refresh(); }
+      } catch { /* offline: try again on the next round */ }
+    };
+    const timer = setInterval(look, 5000);
+    box.dlg.addEventListener('close', () => clearInterval(timer));
+    look();
   }
 
   // ── Start over ─────────────────────────────────────────────

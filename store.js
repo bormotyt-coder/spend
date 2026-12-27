@@ -63,10 +63,12 @@
     currency: 'AED', payday: 20, cardDay: 21, salary: null, savings: null, fixed: {}, rules: {}, debts: [], subs: [], goals: [],
     // How you like the app
     name: '', theme: 'lagoon', mode: 'auto', tone: 'blunt', watch: ['delivery', 'fun'], limits: {}, cats: [], notSubs: [],
-    home: ['money', 'watch', 'pace', 'upcoming', 'limits', 'goals', 'recent'], homeV: 0,
+    home: ['watch', 'limits', 'upcoming', 'pace', 'money', 'recent'], homeV: 0,
     pattern: 'auto',
     // What's in your accounts, and the check that sets this period's money.
     accounts: {}, calib: null, defaultAccount: 'debit', dismissedMoney: false,
+    // Bank texts: when you made the key, and the newest one you've looked over.
+    keyMade: null, reviewedTo: '', dismissedAuto: false, dismissed: [], recapSeen: '',
   };
 
   // Last seen account data, so the app opens instantly and works offline.
@@ -140,6 +142,14 @@
     return check(await sb.rpc('ingest_sms', { p_token: token, p_body: '' }));
   }
 
+  // When the newest forwarded text arrived, straight from the account. Null if none has.
+  async function latestText() {
+    if (!user) return null;
+    const rows = check(await sb.from('spend_entries').select('received_at').eq('source', 'sms')
+      .order('received_at', { ascending: false }).limit(1));
+    return rows.length ? rows[0].received_at : null;
+  }
+
   async function init(onAuthChange) {
     if (!sb) return;
     const { data } = await sb.auth.getSession();
@@ -154,14 +164,15 @@
   }
 
   window.SpendStore = {
-    init, cached, remember, DEFAULTS, list, add, reset, update, remove, getSettings, saveSettings, uploadLocal, newKey, testKey,
+    init, cached, remember, DEFAULTS, list, add, reset, update, remove, getSettings, saveSettings, uploadLocal, newKey, testKey, latestText,
     signIn: async (email, password) => check(await sb.auth.signInWithPassword({ email, password })),
     signUp: async (email, password) => check(await sb.auth.signUp({ email, password })),
     signOut: async () => { localStorage.removeItem(L_CACHE); await sb.auth.signOut({ scope: 'local' }); },
     get user() { return user; },
     get cloudAvailable() { return !!sb; },
     configured,
-    endpoint: `${URL_}/rest/v1/rpc/ingest_sms`,
-    apiKey: KEY_,
+    // What the Shortcut posts to. The publishable key travels in the link, so the
+    // Shortcut needs no header.
+    endpoint: `${URL_}/rest/v1/rpc/ingest_sms?apikey=${encodeURIComponent(KEY_)}`,
   };
 })();

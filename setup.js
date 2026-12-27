@@ -77,7 +77,7 @@
           return {
             title: 'How should I talk to you?',
             body: [segmented([['blunt', 'Blunt'], ['gentle', 'Gentle'], ['numbers', 'Numbers']], state.settings.tone, (t) => { tone = t; }, 'Tone'),
-              h('p', null, 'Next, paste the bank texts you’ve had since payday, so today’s number is right.')],
+              h('p', null, 'Next, connect your bank texts on the Home screen so purchases add themselves, and paste the ones you’ve had since payday.')],
             next: 'Open Spend',
             read: () => (tone ? { tone } : {}),
           };

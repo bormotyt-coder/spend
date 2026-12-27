@@ -12,7 +12,7 @@ window.App = (function () {
   const state = {
     ready: false, rows: [], settings: Object.assign({}, S.DEFAULTS, window.SpendLook.current),
     tab: 'home', period: null, category: null, day: null, query: '', notice: '',
-    fresh: new Set(), shown: null,
+    fresh: new Set(), shown: null, planTab: 'money',
   };
 
   // ── DOM ────────────────────────────────────────────────────
@@ -133,17 +133,26 @@ window.App = (function () {
       note: e.note ?? '',
       at: row.received_at,
       side: e.account ?? p.account ?? '',          // which account, if known
+      split: e.bnpl || null,                       // { id, by, total, parts } for Tabby and Tamara
     };
     t.account = t.side || state.settings.defaultAccount;
     if (t.amount === null && ['expense', 'income', 'refund'].includes(t.kind)) t.kind = 'review';
     t.value = inHome(t.amount, t.currency);
     t.category = category(e.category
-      ?? L.matchCommitment(state.settings, `${t.merchant} ${row.raw_text || ''}`, t.value)
+      ?? (t.split ? null : L.matchCommitment(state.settings, `${t.merchant} ${row.raw_text || ''}`, t.value))
       ?? P.categorize(t.merchant, state.settings.rules, row.raw_text)).id;
     return t;
   }
-  const transactions = () => state.rows.map(model)
+  const transactions = () => window.SpendStats.tidy(state.rows.map(model))
     .sort((a, b) => b.date.localeCompare(a.date) || b.row.received_at.localeCompare(a.row.received_at));
+
+  // The newest text your iPhone forwarded by itself.
+  const lastText = () => state.rows.reduce((a, r) => r.source === 'sms' && r.received_at > a ? r.received_at : a, '') || null;
+  function ago(at) {
+    const mins = Math.max(0, Math.round((Date.now() - Date.parse(at)) / 6e4));
+    const say = (n, word) => `${n} ${word}${n === 1 ? '' : 's'} ago`;
+    return mins < 2 ? 'just now' : mins < 60 ? say(mins, 'minute') : mins < 48 * 60 ? say(Math.round(mins / 60), 'hour') : say(Math.round(mins / 1440), 'day');
+  }
 
   // ── Small pieces ───────────────────────────────────────────
   const meter = (share, over) => h('span.meter', null,
@@ -236,7 +245,7 @@ window.App = (function () {
       remove && h('button.quiet.danger', { async onclick() { try { await remove(); close(); } catch (e) { err.textContent = e.message; } } }, icon('trash'), 'Delete'),
       save));
     const grab = h('div.grab', { 'aria-hidden': 'true' });
-    const dlg = h('dialog.sheet', { id, 'aria-label': title, onclose: () => dlg.remove(), onclick: (ev) => { if (ev.target === dlg) close(); } }, grab, form);
+    const dlg = h('dialog.sheet', { id, 'aria-label': title, onclose() { if (dlg.querySelector('#toast')) document.body.append(document.getElementById('toast')); dlg.remove(); }, onclick: (ev) => { if (ev.target === dlg) close(); } }, grab, form);
 
     let from = null;
     grab.addEventListener('pointerdown', (ev) => { from = ev.clientY; grab.setPointerCapture(ev.pointerId); });
@@ -251,7 +260,7 @@ window.App = (function () {
 
   return {
     P, L, S, T: window.SpendStats, state, h, svg, icon, localDate, today, periodOf, shortDate, monthYear, periodName, weekday, dayName, atNoon,
-    number, money, whole, wholeUp, amount, amountFrom, optionalAmount, sum, categories, category, badge, transactions,
+    number, money, whole, wholeUp, amount, amountFrom, optionalAmount, sum, categories, category, badge, transactions, lastText, ago,
     logo, heading, meter, segmented, field, input, moneyInput, toast, sheet, countUp, burst, confetti, calm, MONTHS,
   };
 })();

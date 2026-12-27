@@ -153,4 +153,19 @@ test('which account a text is about', () => {
   assert.strictEqual(P.parse('AED 500 debited towards your Credit Card').account, 'cardpay');
 });
 
+test('Apple Pay automation lines', () => {
+  const p = (t) => { const r = P.parse(t); return [r.kind, r.amount, r.currency, r.merchant, r.account]; };
+  assert.deepStrictEqual(p('Apple Pay: AED 45.00 at Talabat with Visa'), ['expense', 45, 'AED', 'Talabat', '']);
+  assert.deepStrictEqual(p('Apple Pay: AED1,245.50 at Zara, Dubai Mall with My Credit Card'), ['expense', 1245.5, 'AED', 'Zara, Dubai Mall', 'card']);
+  assert.deepStrictEqual(p('Apple Pay: د.إ.‏ 45.00 at Costa Coffee with Debit'), ['expense', 45, null, 'Costa Coffee', 'debit']);
+  assert.deepStrictEqual(p('Apple Pay: 18 at Costa'), ['expense', 18, null, 'Costa', '']);
+  assert.deepStrictEqual(p('Apple Pay:  at Costa with Visa').slice(0, 2), ['review', null]);
+});
+
+test('Dhs with a full stop', () => {
+  assert.deepStrictEqual([P.parse('Purchase of Dhs. 1,245.00 at Zara').amount, P.parse('Purchase of Dhs. 1,245.00 at Zara').currency], [1245, 'AED']);
+  const r = P.parse('Purchase of AED 45.00 with Credit Card ending 1234 at TALABAT, DUBAI. Avl Cr. Limit is AED 5,000.00');
+  assert.deepStrictEqual([r.kind, r.amount, r.merchant, r.account], ['expense', 45, 'TALABAT', 'card']);
+});
+
 console.log(`\n${passed} passed${process.exitCode ? ', some FAILED' : ''}`);

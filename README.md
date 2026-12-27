@@ -5,14 +5,17 @@ A spending tracker for iPhone, fed by bank text messages.
 ## Screens
 
 - **Home:** what is safe to spend today, a bar for each day of the pay period,
-  "Can I afford it?", your balances, watch list, streak and pace, and payments
-  coming up. Cards can be hidden and reordered.
+  "Can I afford it?", purchases that arrived by themselves and are waiting for a
+  glance, things worth a look (counted twice, a price rise, texts that stopped),
+  a recap in the week after payday, watch list with limits, payments coming up,
+  streak and pace, and balances. Cards can be hidden and reordered.
 - **Activity:** every transaction by day, with search and category filters.
 - **Insights:** running total against the last period, categories, a calendar,
   top shops and the last six pay periods.
-- **Plan:** salary and bills, debts and instalments, subscriptions, savings
-  goals and category limits. Suggests subscriptions it spots in your spending.
-- **You:** name, six themes (light and dark), backgrounds, tone of voice, own
+- **Plan:** three parts. *Money*: balances, salary and bills. *Bills & debts*:
+  what's due, debts, instalments and subscriptions, with suggestions from your
+  spending. *Goals & limits*: savings goals and category limits.
+- **You:** automatic purchases, name, six themes (light and dark), backgrounds, tone of voice, own
   categories, balances, account, Shortcut key and CSV export.
 
 ## How it counts
@@ -24,6 +27,11 @@ A spending tracker for iPhone, fed by bank text messages.
 - Debt payments are assumed paid once their date passes.
 - Instalments need no date: each is counted on statement day (the 21st by
   default), once in every pay period, including the current one.
+- A purchase paid with Tabby or Tamara counts its first payment now. The others
+  go into the plan, one in each following pay period. The bank's own text about
+  that first payment isn't counted again.
+- A purchase reported by both a bank text and Apple Pay (same amount, within 30
+  minutes) counts once.
 - Credit card purchases count when made; paying the card bill is ignored.
 - Default currency AED. USD is converted at the peg (3.6725).
 
@@ -57,7 +65,10 @@ stay.
 4. **Sign in** inside the installed app (round button, top right), create your account, and
    enter your salary, debts and subscriptions on the **Plan** tab. To make the
    first daily number accurate, paste the bank texts since your last payday.
-5. **Automate:** You → Automatic bank texts → Create Shortcut key, then follow the steps shown there.
+5. **Automate:** Home → Connect bank texts, or You → Automatic purchases. It gives
+   you a link and a key, the taps to make in Shortcuts, and shows when the first
+   one arrives. There is a second recipe for Apple Pay, for banks that send app
+   notifications instead of texts.
 
 Without signing in, the app still works, but data stays on that device and
 texts can't arrive automatically.

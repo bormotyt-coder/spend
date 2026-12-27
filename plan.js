@@ -65,6 +65,16 @@
     return { next, count: next < date ? left + 1 : left };
   }
 
+  // A purchase split with Tabby or Tamara: the first part is paid at checkout, the
+  // rest once in each following pay period, on statement day.
+  function split(total, count, date, day, payday) {
+    const each = Math.floor(total / count * 100 + 1e-6) / 100;
+    return {
+      first: Math.round((total - each * (count - 1)) * 100) / 100,
+      each, count: count - 1, next: nextDay(day, shiftPeriod(periodStart(date, payday), 1)),
+    };
+  }
+
   function occurrences(item, from, to) {
     if (!item.next) return [];
     const at = item.every === '2weeks' ? (k) => addDays(item.next, 14 * k)
@@ -240,21 +250,23 @@
     return list.sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name));
   }
 
+  // Does a text name this debt or subscription (its match word, or its name)?
+  function names(item, text) {
+    const haystack = String(text).toLowerCase();
+    const word = String(item.match || item.name || '').trim().toLowerCase();
+    if (word.length < 2) return false;
+    // A two-letter name such as "du" has to stand alone, not sit inside "Dubai".
+    return word.length > 2 ? haystack.includes(word)
+      : new RegExp(`(^|[^\\p{L}\\p{N}])${word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^\\p{L}\\p{N}])`, 'u').test(haystack);
+  }
+
   // Is this transaction one of your debts or subscriptions? The bank text has to
-  // name it (its match word, or its name) and the amount has to be within 5%.
+  // name it and the amount has to be within 5%.
   function matchCommitment(settings, text, amount) {
     if (amount === null) return null;
-    const haystack = String(text).toLowerCase();
     for (const [category, items] of [['loans', settings.debts], ['subs', settings.subs]]) {
-      const hit = (items || []).some(i => {
-        const word = String(i.match || i.name || '').trim().toLowerCase();
-        if (word.length < 2) return false;
-        // A two-letter name such as "du" has to stand alone, not sit inside "Dubai".
-        const named = word.length > 2 ? haystack.includes(word)
-          : new RegExp(`(^|[^\\p{L}\\p{N}])${word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^\\p{L}\\p{N}])`, 'u').test(haystack);
-        // Bills that move from month to month (`varies`) get more room.
-        return named && Math.abs(amount - i.amount) <= i.amount * (i.varies ? 0.35 : 0.05);
-      });
+      // Bills that move from month to month (`varies`) get more room.
+      const hit = (items || []).some(i => names(i, text) && Math.abs(amount - i.amount) <= i.amount * (i.varies ? 0.35 : 0.05));
       if (hit) return category;
     }
     return null;
@@ -309,6 +321,6 @@
 
   return {
     FIXED, periodStart, shiftPeriod, addDays, occurrences, debtStatus,
-    nextDay, ordinal, monthly, goalAside, goalSaved, asides, pot, settleCardBill, potFor, fromBalance, balances, upcoming, matchCommitment, charge, today,
+    nextDay, ordinal, monthly, split, names, goalAside, goalSaved, asides, pot, settleCardBill, potFor, fromBalance, balances, upcoming, matchCommitment, charge, today,
   };
 });

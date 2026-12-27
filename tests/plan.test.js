@@ -237,4 +237,13 @@ test('a two-letter bill matches only as a word, and may vary', () => {
   assert.strictEqual(L.matchCommitment(s, 'NETFLIX.COM', 60), null);
 });
 
+test('a split purchase: first part now, one in each following pay period', () => {
+  assert.deepStrictEqual(L.split(400, 4, '2027-01-05', 21, 20), { first: 100, each: 100, count: 3, next: '2027-01-21' });
+  assert.strictEqual(L.split(400, 4, '2027-01-20', 21, 20).next, '2027-02-21');     // bought on payday
+  const odd = L.split(100, 3, '2027-01-05', 21, 20);
+  assert.deepStrictEqual([odd.first, odd.each], [33.34, 33.33]);
+  const debt = { amount: 100, every: 'month', next: '2027-01-21', count: 3 };
+  assert.deepStrictEqual(['2026-12-20', '2027-01-20', '2027-02-20', '2027-03-20', '2027-04-20'].map(s => L.asides({ debts: [debt] }, s).loans), [0, 100, 100, 100, 0]);
+});
+
 console.log(`\n${passed} passed${process.exitCode ? ', some FAILED' : ''}`);

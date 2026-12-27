@@ -4,7 +4,7 @@
 // ═══════════════════════════════════════════════════════════════
 (function (A) {
   'use strict';
-  const { L, T, state, h, icon, today, dayName, money, whole, wholeUp, category, heading, toast } = A;
+  const { L, T, state, h, icon, segmented, today, dayName, money, whole, wholeUp, category, heading, toast } = A;
   const G = window.SpendGame, X = window.SpendPixel;
   const list = (items) => h('ul.rows', null, items);
   const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -51,17 +51,38 @@
     const hour = new Date().getHours();
     return m === 'sad' || m === 'faint' ? 'rain' : hour >= 19 || hour < 6 ? 'night' : hour >= 17 ? 'dusk' : 'day';
   }
+  // They're drawn a moment after the page is, so hold the space they had last time:
+  // otherwise everything below jumps when you come back to a page.
+  const tall = {};
+  const hold = (canvas, k) => { canvas.style.height = `${tall[k + innerWidth] || (k === 'room' ? 156 : 46)}px`; };
+  const held = (canvas, k) => { tall[k + innerWidth] = parseFloat(canvas.style.height); };
   let current = null;
   function room(st, tag = 'button.scene', props = {}) {
     const r = read(), m = mood(st, r), canvas = h('canvas.px', { 'aria-hidden': 'true' });
     const box = h(tag, props, canvas);
     const kept = current && current.options;
+    hold(canvas, 'room');
     // It has to be on the page before it can be measured.
     queueMicrotask(() => {
-      if (canvas.isConnected) current = X.scene(canvas, Object.assign({}, kept && kept.who === r.who ? kept : null, { who: r.who, mood: m, sky: sky(m), items: r.room, trophies: r.wins.debt }));
+      if (canvas.isConnected) current = X.scene(canvas, Object.assign({}, kept && kept.who === r.who && kept.place === placeOf(r) ? kept : null, { held: null, who: r.who, mood: m, sky: sky(m), items: r.room, trophies: r.wins.debt,
+        theme: theme(), wear: r.wear, wall: r.wall, floor: r.floor, layout: r.layout, place: placeOf(r) }));
+      if (canvas.isConnected) held(canvas, 'room');
     });
     return box;
   }
+  const theme = () => document.documentElement.dataset.theme;
+  const placeOf = (r) => r.places.includes(r.place) ? r.place : 'home';
+  // The landscape along the foot of the other tabs. Tap it and they jump.
+  function strip(kind) {
+    if (!playing()) return null;
+    const canvas = h('canvas.px', { 'aria-hidden': 'true' });
+    let v = null;
+    hold(canvas, 'vista');
+    const box = h('button.vista', { 'aria-label': `Say hi to ${nameOf()}`, onclick: () => v && v.hop() }, canvas);
+    queueMicrotask(() => { if (canvas.isConnected) { const r = read(); v = X.vista(canvas, { kind, who: r.who, wear: r.wear, theme: theme(), mood: r.left ? 'happy' : 'sad' }); held(canvas, 'vista'); } });
+    return box;
+  }
+  const coins = (n) => h('span.coins.pixel', { role: 'img', 'aria-label': plural(n, 'coin') }, X.badge('coin'), String(n));
   const hearts = (n) => h('span.hearts', { role: 'img', 'aria-label': `${n} of ${G.FULL} hearts` }, Array.from({ length: G.FULL }, (_, i) => X.heart(i < n)));
   const xpBar = (r) => h('span.xp', { role: 'img', 'aria-label': `${r.into} of ${r.step} XP to level ${r.level + 1}` }, h('i', { style: { width: `${Math.min(1, r.into / r.step) * 100}%` } }));
 
@@ -186,6 +207,21 @@
     books: () => pick(TIPS, said && said.text),
     window: () => { const k = current.options.sky; return k === 'rain' ? 'It’s raining because we’re over budget. It’ll pass.' : k === 'night' ? 'Quiet out there. Shops are closed. Good.' : 'Sunny. That’s you staying in budget.'; },
   };
+  // The same, for the things in each of the other places.
+  const AWAY = {
+    rooftop: { lights: () => 'Party!', sofa: () => 'Best seat in the city. Free, too.', planter: () => 'It likes the view.', scope: () => { setTimeout(scope, 900); return 'Hold still. I see something…'; } },
+    beach: { palm: () => 'Mind your head.', castle: () => 'Rent: zero. Service charge: also zero.', chair: () => 'Do nothing. It costs nothing.', crab: () => 'He pinches. So do I, but only pennies.' },
+    camp: { sky: () => 'Make a wish. Wishes are free.', tent: () => 'Five stars. Well, five thousand.', rug: () => 'Come, sit. Tell me everything.', fire: () => pick(['Golden, not burnt. That’s the trick.', 'One for me. One for you. Both for me.'], said && said.text), kettle: () => 'Coffee. Homemade. AED 1, not 28.' },
+    arcade: { sign: () => 'Lights!', claw: () => 'It’s rigged. It’s always rigged.', racer: () => 'Second place. Again.', prizes: () => { setTimeout(() => { state.denTab = 'shop'; if (state.tab === 'den') A.render(); }, 700); return 'Spend some coins? These ones don’t count.'; } },
+  };
+  // Through the telescope.
+  let sighted = -1;
+  function scope() {
+    if (document.querySelector('dialog[open]') || state.tab !== 'den') return;
+    sighted = (sighted + 1) % 5;
+    A.sheet({ id: 'scope', title: ['A ringed planet', 'The moon', 'A shooting star', 'The city', 'Oh. Hello.'][sighted], submit: 'Lovely', onSubmit: () => null, body: [X.sight(sighted),
+      h('p.center', null, ['It has rings and no shops. Paradise.', 'Three days away. No delivery fee, no delivery.', 'Quick. Wish for a debt-free year.', 'All those lights. All those bills.', 'Someone’s having a cheaper weekend than us.'][sighted])] });
+  }
   const LINKED = { medal: ['Every payday in budget goes up there.', ['Pay periods', 'periods']], trophy: ['One for each debt you’ve beaten.', ['Your debts', 'debts']], piggy: ['Heavy. In a good way.', ['Your savings', 'savings']] };
   // Taps in their own room: on them, on something, or on the floor.
   function touch(ev) {
@@ -194,7 +230,10 @@
     if (id === 'who') { if (current.options.mood === 'faint') { current.act('pet'); say(FAINTED); return; } pet(); say(pick(VOICE[game().who].pet, said && said.text)); return; }
     if (id === 'floor') { current.go(x); return; }
     if (id === 'wall') return;
+    if (current.options.place === 'arcade' && id === 'coin') { arcade(); return; }
     current.use(id);
+    const away = AWAY[current.options.place];
+    if (away) { if (away[id]) say(away[id]()); return; }
     if (LINKED[id]) say(...LINKED[id]); else if (TOUCH[id]) say(TOUCH[id]());
   }
   // On Home, a tap on them is a pat. Anywhere else goes in.
@@ -206,7 +245,7 @@
   }
   function arcade() {
     flush();
-    A.arcade({ who: game().who, best: game().top || 0, onEnd(score) {
+    A.arcade({ who: game().who, wear: game().wear, best: game().top || 0, onEnd(score) {
       const before = G.friendship(game()).points;
       spend('play', score);
       const up = G.friendship(game()).points - before;
@@ -215,44 +254,116 @@
     } });
   }
 
+  // ── The shop ───────────────────────────────────────────────
+  // Outfits, wallpaper and floors, paid for with coins from good days.
+  function shop(r) {
+    const get = (kind, x) => {
+      const g = game();
+      if (G.owns(g, kind, x.id)) { put(G.use(g, kind, x.id, kind !== 'outfit' || g.wear[x.slot] !== x.id)); return; }
+      const have = read().coins;
+      if (x.price > have) { toast(`${x.price - have} more coins to go. A day within budget earns ${G.COINS.day}.`); return; }
+      A.sheet({ id: 'buy', title: x.name, submit: `Get it for ${x.price} coins`, body: [h('div.hurrah', null, kind === 'outfit' ? X.portrait(g.who, 'happy', undefined, Object.assign({}, g.wear, { [x.slot]: x.id })) : X.swatch(kind, x.id, theme())), h('p.sub.center', null, `You’ll have ${plural(have - x.price, 'coin')} left. These are game coins, not money.`)],
+        async onSubmit() {
+          const changes = G.purchase(game(), kind, x.id, read().coins);
+          if (!changes) return 'Not enough coins.';
+          await A.save({ game: Object.assign(game(), changes) });
+          A.confetti(); if (current) current.act('spin', 'star', 3); say(kind === 'outfit' ? pick(['How do I look?', 'Finally, some style.', 'I’m never taking this off.'], said && said.text) : 'It’s like a new place.');
+        } });
+    };
+    const card = (kind, x) => {
+      const owned = G.owns(r, kind, x.id), on = kind === 'outfit' ? r.wear[x.slot] === x.id : r[kind] === x.id;
+      return h(`button.good${kind === 'outfit' ? '' : '.flat'}${owned ? '.owned' : x.price > r.coins ? '.dear' : ''}`, { 'data-id': `${kind}:${x.id}`, 'aria-pressed': String(on), 'aria-label': `${x.name}, ${on ? 'on' : owned ? 'yours' : plural(x.price, 'coin')}`, onclick: () => get(kind, x) },
+        kind === 'outfit' ? X.portrait(r.who, 'calm', undefined, { [x.slot]: x.id }) : X.swatch(kind, x.id, theme()), h('span', null, x.name), h('span.price', null, on ? kind === 'outfit' ? 'Wearing' : 'Up now' : owned ? 'Yours' : [X.badge('coin'), String(x.price)]));
+    };
+    const goods = (kind, items) => h('div.goods', null, items.map(x => card(kind, x)));
+    return [
+      h('section.card', { id: 'wardrobe' }, heading('hanger', 'Outfits'), h('p.sub', null, 'Mix a hat, something on the face, a scarf and something on the back. Tap again to take it off.'),
+        [...new Set(G.OUTFITS.map(x => x.set))].map(set => [h('h3.shop-set', null, set), goods('outfit', G.OUTFITS.filter(x => x.set === set))])),
+      h('section.card', { id: 'walls' }, heading('image', 'Wallpaper'), goods('wall', G.WALLS)),
+      h('section.card', { id: 'floors' }, heading('layers', 'Floors'), goods('floor', G.FLOORS)),
+      h('section.card', { id: 'earn' }, heading('star', 'Earning coins'), list([['A day within budget', G.COINS.day], ['A weekly quest', G.COINS.quest], ['Reaching payday in budget', G.COINS.payday], ['Finishing a savings goal', G.COINS.goal], ['Clearing a debt', G.COINS.debt]]
+        .map(([text, n]) => h('li', null, h('div.row.slim', null, h('span.row-main', null, text), h('span.pixel', null, `+${n}`)))))),
+    ];
+  }
+
+  // ── Moving the furniture ───────────────────────────────────
+  // While arranging, changes stay in `layout` until you press Done.
+  let layout = null;
+  function drag(box) {
+    let id = null, x0 = 0, from = 0;
+    box.addEventListener('pointerdown', (ev) => {
+      if (!layout || !current) return;
+      const hit = current.hit(ev, true).id;
+      if (!X.movable(hit)) return;
+      id = hit; x0 = ev.clientX; from = layout[id] || 0;
+      box.setPointerCapture(ev.pointerId); current.hold(id);
+    });
+    box.addEventListener('pointermove', (ev) => { if (id) layout = current.slide(id, from + (ev.clientX - x0) / current.scale); });
+    const drop = () => { if (id && current) current.hold(null); id = null; };
+    box.addEventListener('pointerup', drop); box.addEventListener('pointercancel', drop);
+  }
+  const nudge = (id, by) => { if (current) layout = current.slide(id, (layout[id] || 0) + by); };
+  function rooms(r) {
+    const here = placeOf(r), movable = r.room.filter(X.movable);
+    const name = h('input', { id: 'pet-name', value: r.name, maxlength: 14, placeholder: nameOf(Object.assign({}, r, { name: '' })), 'aria-label': 'Name', onchange: () => put({ name: name.value.trim() }) });
+    if (layout) return [h('section.card', { id: 'arrange' }, heading('sliders', 'Moving things'), h('p.sub', null, 'Drag furniture along the wall, or use the arrows.'),
+      movable.map(id => h('div.mover', null, h('span.art', null, X.piece(id)), h('span.row-main', null, G.ITEMS.find(i => i.id === id).name),
+        h('button.round', { 'aria-label': `Move ${id} left`, onclick: () => nudge(id, -6) }, icon('left')), h('button.round', { 'aria-label': `Move ${id} right`, onclick: () => nudge(id, 6) }, icon('right')))),
+      h('div.pair', null, h('button', { id: 'arrange-reset', onclick() { layout = {}; if (current) { current.options.layout = {}; current.hold(null); } } }, 'Put it all back'), h('button.primary', { id: 'arrange-done', onclick() { const next = layout; layout = null; put({ layout: next }); } }, 'Done')))];
+    return [
+      h('section.card', { id: 'places' }, heading('map', 'Places'), h('div.places', null, G.PLACES.map(p => { const open = r.places.includes(p.id); return h(`button.place${open ? '' : '.locked'}`, { 'data-id': p.id, disabled: !open, 'aria-pressed': String(p.id === here), onclick: () => { put({ place: p.id }).then(upTop); } },
+        X.scenery(p.id, theme()), h('span', null, h('b', null, p.name), h('span.sub', null, p.id === here ? 'You’re here' : open ? 'Tap to go' : p.how))); }))),
+      h('section.card', { id: 'furniture' }, heading('home', `The room, ${r.room.length} of ${G.ITEMS.length}`),
+        here === 'home' && movable.length > 0 && h('button.wide', { id: 'arrange-start', onclick() { layout = Object.assign({}, r.layout); A.render(); upTop(); } }, 'Move things around'),
+        h('div.prizes', null, G.ITEMS.map(i => tile(X.piece(i.id), i.name, i.how || `Level ${i.level}`, r.room.includes(i.id), r.room.includes(i.id) && here === 'home' ? () => { upTop(); if (!current) return; current.use(i.id); if (LINKED[i.id]) say(...LINKED[i.id]); else if (TOUCH[i.id]) say(TOUCH[i.id]()); } : null)))),
+      h('section.card', { id: 'cast' }, heading('family', 'Who lives here'), picker(r.who, r.level, (c) => { flush(); put({ who: c.id, name: '' }).then(upTop); }), h('p.sub', null, 'Each one has their own friendship, and it waits for you if you switch.'), h('label.field', null, h('span', null, 'Name'), name)),
+      h('button.quiet', { id: 'game-off', onclick: () => put({ on: false }).then(() => { A.show('home'); toast('Game off. Turn it back on under You.'); }) }, 'Turn the game off'),
+    ];
+  }
+  const upTop = () => $('screen').scrollTo({ top: 0, behavior: A.calm() ? 'auto' : 'smooth' });
+  const tile = (art, title, text, on, onclick) => h(`${onclick ? 'button' : 'div'}.prize${on ? '' : '.locked'}`, { onclick }, art, h('b', null, title), h('small', null, text));
+
   // ── The character's page ───────────────────────────────────
   function den() {
-    const s = state.settings, r = read(), g = game(), start = A.periodOf(today()), me = nameOf();
+    const s = state.settings, r = read(), g = game(), start = A.periodOf(today()), me = nameOf(), at = placeOf(r);
     const st = L.today(A.transactions().filter(t => A.periodOf(t.date) === start), s, today());
-    const name = h('input', { id: 'pet-name', value: g.name, maxlength: 14, placeholder: nameOf(Object.assign({}, g, { name: '' })), 'aria-label': 'Name', onchange: () => put({ name: name.value.trim() }) });
+    if (state.denTab !== 'room' || at !== 'home') layout = null;
     if (!said || said.who !== g.who) said = { who: g.who, text: !r.left ? FAINTED : pick(VOICE[g.who].hello) };
-    const scene = room(st, 'button.scene', { id: 'poke', 'aria-label': `Pet ${me}`, onclick: touch });
-    const tile = (art, title, text, on, onclick) => h(`${onclick ? 'button' : 'div'}.prize${on ? '' : '.locked'}`, { onclick }, art, h('b', null, title), h('small', null, text));
+    const scene = room(st, `button.scene${layout ? '.arranging' : ''}`, { id: 'poke', 'aria-label': `Pet ${me}`, onclick: (ev) => { if (!layout) touch(ev); } });
+    if (layout) { drag(scene); const l = layout; queueMicrotask(() => { if (current) { current.options.layout = l; current.hold(null); } }); }
     const wins = Object.keys(g.badges).length, f = r.friend, awake = r.left > 0;
-    const upTop = () => $('screen').scrollTo({ top: 0, behavior: A.calm() ? 'auto' : 'smooth' });
     const chip = (text, onclick, more) => h('button.chip', Object.assign({ onclick }, more), text);
-    return {
-      cls: 'game', head: [h('div.title-row', null, h('button.round', { id: 'back', 'aria-label': 'Back', onclick: () => A.back() }, icon('left')), h('h1.pixel', { id: 'den-title' }, `${me}’s room`)),
-        h('div.hero-message.chat.private', { id: 'chat', role: 'status' }, h('span', null, said.text), said.link && chip(said.link[0], () => A.open(said.link[1], said.link[2]), { id: 'chat-link' })), scene],
-      body: [
+    const place = G.PLACES.find(p => p.id === at);
+    const bodies = {
+      play: () => [
         h('div.quick', null, h('button', { id: 'feed', disabled: !r.treats, onclick: feed }, X.treat(g.who), r.treats ? `Treat (${r.treats})` : 'No treats'),
           h('button', { id: 'play', onclick: arcade }, X.badge('coin'), 'Coin catch'), h('button', { id: 'pet', onclick: () => { pet(); say(awake ? pick(VOICE[g.who].pet, said && said.text) : FAINTED); } }, X.heart(true), 'Pet')),
         h('section.card', { id: 'ask' }, heading('message', `Ask ${me}`), h('div.wrap.two', null, ASK.map(([q, answer]) => chip(q, () => { const [text, link, act] = answer(); if (current) current.act(act || 'talk'); say(text, link); upTop(); })))),
         h('section.card', { id: 'friend' }, heading('health', f.name), h('div.stat-line', null, h('b.pixel.big', null, `${f.level} of ${G.FRIEND.length}`), xpBar(f)),
           h('p.sub', null, f.top ? 'You two are inseparable.' : 'Pet, feed and play with them to learn the next trick. You earn a treat for every day in budget.'),
           h('div.wrap', null, G.TRICKS.map(t => t.at <= f.level ? chip(t.name, () => { if (current) current.act(t.id, 'star', 3); if (!awake) say(FAINTED); upTop(); }, { 'data-trick': t.id }) : h('button.chip', { disabled: true, 'data-trick': t.id }, icon('lock'), t.name)))),
+      ],
+      shop: () => shop(r),
+      room: () => rooms(r),
+      wins: () => [
+        questCard(),
         h('section.card.stats-game', { id: 'health' }, heading('flame', 'Health and level'),
           h('div.stat-line', null, hearts(r.left), h('p.sub', null, !r.left ? 'Fainted. Two days in a row within budget will wake them.'
             : r.left === G.FULL ? 'Full health. A day over your amount costs a heart.' : 'A day over costs a heart. Two good days in a row win one back.')),
           h('div.stat-line', null, h('b.pixel.big', null, `Level ${r.level}`), xpBar(r)),
           h('p.sub', null, `${r.step - r.into} XP to level ${r.level + 1}. Every day within budget is worth ${G.XP.day}.`),
           h('dl.trio', null, [['Streak', r.streak], ['Best streak', r.best], ['Good days', r.good]].map(([k, n]) => h('div', null, h('dt', null, k), h('dd.pixel', null, String(n)))))),
-        questCard(),
         h('section.card', { id: 'badges' }, heading('star', `Badges, ${wins} of ${G.BADGES.length}`),
           h('div.prizes', null, G.BADGES.map(b => tile(X.badge(b.art, b.tint), b.name, g.badges[b.id] ? A.shortDate(g.badges[b.id]) : b.how, g.badges[b.id], () => aboutBadge(b))))),
-        h('section.card', { id: 'furniture' }, heading('home', `The room, ${r.room.length} of ${G.ITEMS.length}`), h('p.sub', null, 'Tap something they have and watch.'),
-          h('div.prizes', null, G.ITEMS.map(i => tile(X.piece(i.id), i.name, i.how || `Level ${i.level}`, r.room.includes(i.id), r.room.includes(i.id) ? () => { upTop(); if (!current) return; current.use(i.id); if (LINKED[i.id]) say(...LINKED[i.id]); else if (TOUCH[i.id]) say(TOUCH[i.id]()); } : null)))),
-        h('section.card', { id: 'cast' }, heading('family', 'Who lives here'), picker(g.who, r.level, (c) => { flush(); put({ who: c.id, name: '' }).then(upTop); }), h('p.sub', null, 'Each one has their own friendship, and it waits for you if you switch.'), h('label.field', null, h('span', null, 'Name'), name)),
         h('section.card', { id: 'worth' }, heading('sparkles', 'What earns XP'), list([
           ['A day within budget', G.XP.day], ['A new badge', G.XP.badge], ['A weekly quest', G.XP.quest], ['A quarter of a savings goal', `${G.XP.goal[25]}+`], ['Reaching payday in budget', G.XP.payday], ['Clearing a debt', G.XP.debt],
         ].map(([text, n]) => h('li', null, h('div.row.slim', null, h('span.row-main', null, text), h('span.pixel', null, `+${n}`)))))),
-        h('button.quiet', { id: 'game-off', onclick: () => put({ on: false }).then(() => { A.show('home'); toast('Game off. Turn it back on under You.'); }) }, 'Turn the game off'),
       ],
+    };
+    return {
+      cls: 'game', head: [h('div.title-row', null, h('button.round', { id: 'back', 'aria-label': 'Back', onclick: () => A.back() }, icon('left')), h('h1.pixel', { id: 'den-title' }, at === 'home' ? `${me}’s room` : place.name), coins(r.coins)),
+        h('div.hero-message.chat.private', { id: 'chat', role: 'status' }, h('span', null, said.text), said.link && chip(said.link[0], () => A.open(said.link[1], said.link[2]), { id: 'chat-link' })), scene],
+      body: [segmented([['play', 'Play'], ['shop', 'Shop'], ['room', 'Room'], ['wins', 'Wins']], bodies[state.denTab] ? state.denTab : 'play', (v) => { state.denTab = v; A.render(); }, `${me}’s page`), ...(bodies[state.denTab] || bodies.play)()],
     };
   }
   const $ = (id) => document.getElementById(id);
@@ -272,7 +383,7 @@
   // A remark on a page, from your character if you have one.
   function says(text, how = 'calm') {
     const on = playing();
-    return h('section.says', { id: 'says' }, on ? h('button.says-face', { 'aria-label': `${nameOf()}’s room`, onclick: () => A.open('den') }, X.bust(game().who, how)) : icon('sparkles'), h('p.private', null, text));
+    return h('section.says', { id: 'says' }, on ? h('button.says-face', { 'aria-label': `${nameOf()}’s room`, onclick: () => A.open('den') }, X.bust(game().who, how, game().wear)) : icon('sparkles'), h('p.private', null, text));
   }
 
   // ── Winning things ─────────────────────────────────────────
@@ -287,7 +398,7 @@
       await A.save({ game: step.game });
       queue.push(...step.news);
       if (step.news.length) celebrate();
-      else if (step.yesterday === 'good') toast(`+${G.XP.day} XP. Yesterday stayed within budget.`);
+      else if (step.yesterday === 'good') toast(`+${G.XP.day} XP and ${G.COINS.day} coins. Yesterday stayed within budget.`);
       else if (step.yesterday === 'over') toast('Yesterday went over. That cost a heart.');
     } catch { /* offline: the same things are found again next time */ }
     busy = false;
@@ -302,15 +413,17 @@
       queue = [];
       const level = news.filter(n => n.type === 'level').pop(), wins = news.filter(n => n.xp && n.type !== 'badge'), badges = news.filter(n => n.type === 'badge');
       const xp = news.reduce((a, n) => a + (n.xp || 0), 0);
-      const title = level ? `Level ${level.level}!` : wins.length ? wins[0].text : badges.length === 1 ? 'New badge!' : badges.length ? `${badges.length} new badges!` : 'New for the room!';
+      const earned = wins.reduce((a, n) => a + (n.type !== 'goal' ? G.COINS[n.type] || 0 : n.xp === G.XP.goal[100] ? G.COINS.goal : 0), 0), place = news.find(n => n.type === 'place');
+      const title = level ? `Level ${level.level}!` : wins.length ? wins[0].text : badges.length === 1 ? 'New badge!' : badges.length ? `${badges.length} new badges!` : place ? 'Somewhere new!' : 'New for the room!';
       const line = (art, text, sub, end) => h('li', null, h('div.row', null, h('span.art', null, art), h('span.row-main', null, h('span.row-title', null, text), sub && h('span.sub', null, sub)), end && h('span.pixel', null, end)));
       const ART = { debt: ['chain', 1], payday: ['calendar', 0], goal: ['piggy', 1], quest: ['scroll', 1] };
       const won = A.sheet({ id: 'won', title, submit: 'Nice', onSubmit: () => null, body: [
-        h('div.hurrah', null, X.portrait(r.who, 'happy')),
-        xp > 0 && h('p.pixel.xp-won', null, `+${xp} XP`),
+        h('div.hurrah', null, X.portrait(r.who, 'happy', undefined, r.wear)),
+        xp > 0 && h('p.pixel.xp-won', null, `+${xp} XP${earned ? ` · +${earned} coins` : ''}`),
         list([
           ...wins.map(n => line(X.badge(...ART[n.type]), n.text, null, `+${n.xp}`)),
           ...badges.map(n => line(X.badge(n.art, n.tint), n.text, n.sub, `+${n.xp}`)),
+          ...news.filter(n => n.type === 'place').map(n => line(X.scenery(n.id, theme()), n.text, 'New place. Go there from Room.')),
           ...news.filter(n => n.type === 'item').map(n => line(X.piece(n.id), n.text, 'New in the room')),
           ...news.filter(n => n.type === 'character').map(n => line(X.portrait(n.id, 'happy'), n.text, 'Can move in any time')),
         ])] });
@@ -319,6 +432,6 @@
     }, 700);
   }
 
-  A.play = { tapRoom, says, playing, game, room, hud, questCard, pickCard, setupStep, check, put, nameOf, portrait: () => X.portrait(game().who, 'happy') };
+  A.play = { tapRoom, says, playing, game, room, hud, questCard, pickCard, setupStep, check, put, nameOf, wearing: () => game().wear, strip, portrait: () => X.portrait(game().who, 'happy', undefined, game().wear) };
   A.screens.den = den;
 })(window.App);

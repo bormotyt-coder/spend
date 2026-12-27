@@ -12,10 +12,7 @@
   const counting = (key, value) => { const n = amount(value); n.dataset.count = String(value); n.dataset.key = key; return n; };
   A.homeCards = () => {
     const s = state.settings;
-    if (s.homeV >= 2) return s.home;              // you arranged it yourself
-    // Saved by an older version: its standard set becomes the new one.
-    if (s.home.filter(id => id !== 'money').join() === 'watch,pace,upcoming,limits,goals,recent') return A.S.DEFAULTS.home;
-    return s.home.includes('money') ? s.home : ['money', ...s.home];
+    return s.homeV >= 3 ? s.home : A.S.DEFAULTS.home;   // yours, once you've arranged it
   };
   // Banks shout: "CARREFOUR" reads better as "Carrefour".
   const calm = (name) => name === name.toUpperCase() && name.length > 4 ? name.toLowerCase().replace(/(^|[\s\-.&])\p{L}/gu, (x) => x.toUpperCase()) : name;
@@ -96,7 +93,9 @@
   const list = (rows) => h('ul.rows', null, rows);
   const more = (text, onclick) => h('button.link', { onclick }, text);
   const empty = (name, title, text, action) => h('div.empty', null, icon(name), h('h3', null, title), h('p', null, text), action);
-  const title = (text, right) => h('div.title-row', null, h('h1', null, text), right);
+  const title = (text) => h('div.title-row', null, h('h1', null, text), h('button.round', { id: 'open-find', 'aria-label': 'Find anything', onclick: () => A.open('find') }, icon('search')));
+  // The strip of landscape at the foot of a tab's header, if there's a character to walk in it.
+  const strip = () => A.play.playing() && 'walk';
   const periodNav = (v) => h('div.period-nav', null,
     h('button.round', { id: 'prev', 'aria-label': 'Previous pay period', onclick() { state.period = L.shiftPeriod(v.start, -1); state.day = null; A.render(); } }, icon('left')),
     h('span', { id: 'period-label' }, periodName(v.start)),
@@ -145,13 +144,16 @@
       h('span.hero-number', { id: 'total' }, counting('today', number))),
       A.play.playing() && st.fromBalance && fromBalance(),
       h(`p.hero-message.private${bad ? '.bad' : ''}`, { id: 'message' }, bad && icon('alert'), h('span', null, message)),
-      !A.play.playing() && [st.fromBalance && fromBalance(), st.pot > 0 && dayStrip(v)]);
+      !A.play.playing() && st.fromBalance && fromBalance());
   }
 
   const balanceTile = (name, hue, label, value, key) => h('button.tile.balance', { 'data-id': key, style: { '--ch': String(hue) }, onclick: () => A.open('account', key) },
     h('span.badge', { style: { '--ch': String(hue) } }, icon(name)), h('span.sub', null, label), h('span.tile-value', null, counting(`bal-${key}`, Math.round(value))));
 
+  const dayCard = (v) => v.state && v.state.pot > 0 && h('section.card.days', { id: 'days', 'aria-label': 'This pay period' }, heading('calendar', 'Day by day'), dayStrip(v));
   const HOME = {
+    days: dayCard,
+    quest: () => A.play.playing() && A.play.questCard(),
     money(v) {
       const s = state.settings, b = L.balances(v.all, s);
       if (!b.debit && !b.card) {
@@ -211,12 +213,17 @@
       const goals = state.settings.goals || [];
       return goals.length > 0 && h('section.card', { id: 'home-goals' }, heading('piggy', 'Savings goals'), list(goals.map(g => goalRow(g))));
     },
+    // New ones first, until you say they look right.
     recent(v) {
-      const waiting = new Set(arrivals(v));
-      const shown = v.items.filter(t => ['expense', 'income', 'refund'].includes(t.kind) && !waiting.has(t)).slice(0, 5);
-      if (!shown.length && waiting.size) return null;
-      return h('section.card', { id: 'recent' }, heading('receipt', 'Latest activity'),
-        shown.length ? [list(shown.map(txRow)), more('See all', () => A.show('activity'))]
+      const fresh = arrivals(v), waiting = new Set(fresh), news = fresh.slice(0, 5);
+      const shown = v.items.filter(t => ['expense', 'income', 'refund'].includes(t.kind) && !waiting.has(t)).slice(0, Math.max(news.length ? 0 : 4, 4 - news.length));
+      const newest = fresh.reduce((a, t) => t.at > a ? t.at : a, '');
+      return h('section.card', { id: 'recent' }, heading('receipt', 'Latest purchases'),
+        news.length > 0 && h('div', { id: 'new' }, h('p.sub', null, `${fresh.length} added by your iPhone. Tap one to fix its category.`),
+          list(news.map(t => { const li = txRow(t); li.classList.add('is-new'); return li; })),
+          h('button.wide', { id: 'looks-right', async onclick() { try { await A.save({ reviewedTo: newest }); A.burst('checkcircle'); } catch (e) { toast(e.message); } } }, icon('checkcircle'), fresh.length > news.length ? `All ${fresh.length} look right` : 'Looks right')),
+        shown.length > 0 && list(shown.map(txRow)),
+        shown.length || news.length ? more('See all', () => A.show('activity'))
           : empty('paste', 'No spending yet', 'Paste the bank texts you have had since payday to make your daily amount accurate.',
             h('button', { onclick: () => A.sheets.paste() }, 'Paste bank texts')));
     },
@@ -237,21 +244,8 @@
         h('button.quiet', { onclick: () => A.save({ dismissedAuto: true }).catch(e => toast(e.message)) }, 'Not now')));
   }
 
-  function newCard(v) {
-    const list_ = arrivals(v);
-    if (!list_.length) return null;
-    const shown = list_.slice(0, 5);
-    const newest = list_.reduce((a, t) => t.at > a ? t.at : a, '');
-    return h('section.card', { id: 'new' }, heading('sparkles', list_.length === 1 ? '1 new purchase' : `${list_.length} new`),
-      h('p.sub', null, 'Added by your iPhone. Tap one to fix its category.'), list(shown.map(txRow)),
-      list_.length > shown.length && more(`See all ${list_.length}`, () => A.show('activity')),
-      h('button.wide', { id: 'looks-right', async onclick() {
-        try { await A.save({ reviewedTo: newest }); A.burst(); } catch (e) { toast(e.message); }
-      } }, icon('checkcircle'), 'Looks right'));
-  }
-
   // Double charges, price rises, and an automation that has gone quiet.
-  function alertCard(v) {
+  function alertCard(v, notes, review) {
     const s = state.settings, last = A.lastText();
     const dismiss = (key) => A.save({ dismissed: [...(state.settings.dismissed || []).slice(-200), key] });
     const act = (run) => async () => { try { await run(); } catch (e) { toast(e.message); } };
@@ -269,30 +263,19 @@
       last && T.daysBetween(A.localDate(new Date(last)), today()) >= 7 && line('phone', `Nothing has arrived from your iPhone for ${T.daysBetween(A.localDate(new Date(last)), today())} days. The automation may have stopped.`,
         h('button.chip', { onclick: () => A.sheets.shortcut() }, 'Check it')),
     ].filter(Boolean);
-    return lines.length > 0 && h('section.card', { id: 'alerts' }, heading('alert', 'Worth a look'), lines);
+    if (!lines.length && !notes.length && !review.length) return null;
+    return h('section.card', { id: 'alerts' }, heading('alert', 'Worth a look'), lines,
+      notes.length > 0 && h('div', { id: 'notes' }, notes.map(n => line('alert', n))),
+      review.length > 0 && h('div.alert.review', { id: 'review' }, h('p.sub', null, 'I couldn’t read these, so they aren’t counted yet. Tap to fill them in.'), list(review.map(txRow))));
   }
 
-  // The week after payday: how the last one went.
-  const RECAP = {
-    blunt: (left) => left === null ? '' : left >= 0 ? `You kept ${whole(left)}. Do it again.` : `You overspent by ${wholeUp(-left)}. Fix that this time.`,
-    gentle: (left) => left === null ? '' : left >= 0 ? `Well done, ${whole(left)} was left over.` : `It ran over by ${wholeUp(-left)}. This is a fresh start.`,
-    numbers: (left) => left === null ? '' : `${left >= 0 ? 'Left' : 'Over'}: ${left >= 0 ? whole(left) : wholeUp(-left)}`,
-  };
+  // The week after payday: how the last one went, as a story.
   function recapCard(v) {
     const s = state.settings;
-    if (T.daysBetween(v.start, today()) > 6 || s.recapSeen === v.start || !v.firstEntry || T.daysBetween(v.last, v.firstEntry) > 7) return null;
-    const r = T.recap(v.all.filter(t => A.periodOf(t.date) === v.last), s, v.last);
-    if (!r) return null;
-    const c = category(r.top.category);
-    return h('section.card', { id: 'recap' }, heading('star', 'Last pay period'),
-      r.left !== null && h(`p.recap-line.private${r.left < 0 ? '.worse' : ''}`, null, (RECAP[s.tone] || RECAP.blunt)(r.left)),
-      list([
-        row({ lead: h('span.badge', { style: { '--ch': '215' } }, icon('receipt')), title: 'Spent', sub: periodName(v.last), end: amount(r.spent), onclick: () => A.show('insights', { period: v.last }) }),
-        row({ lead: badge(c), title: c.name, sub: 'Where most of it went', end: amount(r.top.amount), onclick: () => { A.open('category', c.id); state.period = v.last; A.render(); } }),
-        r.left !== null && row({ lead: h('span.badge', { style: { '--ch': '45' } }, icon('flame')), title: `${r.inside} of ${r.days} days`, sub: 'Within your daily amount', onclick: () => { A.open('days'); state.period = v.last; A.render(); } }),
-      ].filter(Boolean)),
-      h('div.pair', null, h('button', { onclick: () => A.show('insights', { period: v.last }) }, 'Full picture'),
-        h('button.quiet', { id: 'recap-done', onclick: () => A.save({ recapSeen: v.start }).catch(e => toast(e.message)) }, 'Got it')));
+    if (T.daysBetween(v.start, today()) > 6 || s.recapSeen === v.start || !v.firstEntry || T.daysBetween(v.last, v.firstEntry) > 7 || !T.story(v.all, s, v.last, today())) return null;
+    return h('section.card', { id: 'recap' }, h('button.recap-play', { id: 'recap-play', onclick: () => A.story(v.last) }, A.play.playing() ? A.play.portrait() : h('span.badge', { style: { '--ch': '45' } }, icon('star')),
+      h('span.row-main', null, h('b', null, 'Your pay period story'), h('span.sub', null, `${periodName(v.last)}. Tap to play.`)), icon('right')),
+    h('button.quiet', { id: 'recap-done', onclick: () => A.save({ recapSeen: v.start }).catch(e => toast(e.message)) }, 'Not now'));
   }
 
   function home() {
@@ -319,19 +302,19 @@
       ],
       body: [
         h('div.quick', null,
-          v.state && v.state.pot > 0 && h('button', { id: 'open-afford', onclick: () => A.sheets.afford() }, icon('calc'), 'Can I afford it?'),
-          !A.lastText() && h('button', { id: 'open-paste', onclick: () => A.sheets.paste() }, icon('paste'), 'Paste texts')),
+          h('button', { id: 'open-whatif', onclick: () => A.open('whatif', 'buy') }, icon('calc'), 'What if?'),
+          !A.lastText() && h('button', { id: 'open-paste', onclick: () => A.sheets.paste() }, icon('paste'), 'Paste texts'),
+          h('button', { id: 'open-find', onclick: () => A.open('find') }, icon('search'), 'Find')),
         A.play.pickCard(),
-        // With the room in the header, the days get a card of their own.
-        game && v.state && v.state.pot > 0 && h('section.card.days', { id: 'days', 'aria-label': 'This pay period' }, dayStrip(v)),
         connectCard(),
-        alertCard(v),
-        notes.length > 0 && h('section.card.note.private', { id: 'notes' }, notes.map(n => h('p', null, n))),
-        review.length > 0 && h('section.card', { id: 'review' }, heading('alert', 'Needs a look'), h('p.sub', null, "I couldn't read these, so they aren't counted yet."), list(review.map(txRow))),
-        newCard(v),
+        alertCard(v, notes, review),
         recapCard(v),
-        game && A.play.questCard(),
+        !A.homeCards().includes('recent') && arrivals(v).length > 0 && HOME.recent(v),
         A.homeCards().map(id => HOME[id] && HOME[id](v)),
+        v.all.length > 0 && h('nav.jump', { id: 'jump', 'aria-label': 'More' }, [
+          ['calendar', 'Day by day', () => A.open('days')], ['gauge', 'Limits', () => A.show('plan', { planTab: 'goals' })],
+          game ? ['star', 'Weekly quest', () => { state.denTab = 'wins'; A.open('den'); }] : ['piggy', 'Savings', () => A.open('savings')], ['chart', 'Trends', () => A.show('insights')],
+        ].map(([ic, text, onclick]) => h('button', { onclick }, icon(ic), h('span', null, text)))),
         more('Change this screen', () => A.sheets.homeLayout()),
       ],
     };
@@ -407,9 +390,9 @@
     if (state.category) used.set(state.category, Infinity);
     const chip = (text, on, onclick, id) => h('button.chip', { 'aria-pressed': String(on), 'data-id': id, onclick }, text);
     return {
-      head: [title('Activity'), periodNav(v),
+      cls: strip(), head: [title('Activity'), periodNav(v),
         segmented([['list', 'List'], ['calendar', 'Calendar']], state.listView, (id) => { Object.assign(state, { listView: id, day: null, query: '' }); A.render(); }, 'Show as'),
-        !grid && h('label.search', null, icon('search'), search)],
+        !grid && h('label.search', null, icon('search'), search), A.play.strip('activity')],
       body: [
         h('div.chips', { role: 'group', 'aria-label': 'Filter' },
           !grid && state.day && chip([dayName(state.day), icon('x')], true, () => { state.day = null; A.render(); }, 'day'),
@@ -582,7 +565,7 @@
     const mine = spentOnly(v.items), total = sum(mine);
     const elapsed = v.history.filter(d => !d.future);
     if (!v.all.length) {
-      return { head: [title('Insights'), periodNav(v)], body: [empty('chart', 'Nothing to show yet', 'Add some spending and this fills up with where it goes, and how fast.',
+      return { cls: strip(), head: [title('Insights'), periodNav(v), A.play.strip('insights')], body: [empty('chart', 'Nothing to show yet', 'Add some spending and this fills up with where it goes, and how fast.',
         h('button', { onclick: () => A.sheets.paste() }, 'Paste bank texts'))] };
     }
     const byCat = A.categories().map(c => {
@@ -595,10 +578,12 @@
     const periods = [-5, -4, -3, -2, -1, 0].map(n => L.shiftPeriod(v.start, n));
     const totals = periods.map(p => sum(spentOnly(v.all).filter(t => A.periodOf(t.date) === p)));
     const change = total - sum(spentOnly(v.before));
+    const tale = T.story(v.all, state.settings, v.start, today());
     return {
-      head: [title('Insights'), periodNav(v), h('div.hero-main', null, h('p.hero-label', null, 'Spent in total'), h('p.hero-number.small', { id: 'insight-total' }, amount(total)),
-        anyBefore && h('p.hero-message.private', null, `${whole(Math.abs(change))} ${change > 0 ? 'more' : 'less'} than ${v.current ? 'this point last period' : 'the period before'}`))],
+      cls: strip(), head: [title('Insights'), periodNav(v), h('div.hero-main', null, h('p.hero-label', null, 'Spent in total'), h('p.hero-number.small', { id: 'insight-total' }, amount(total)),
+        anyBefore && h('p.hero-message.private', null, `${whole(Math.abs(change))} ${change > 0 ? 'more' : 'less'} than ${v.current ? 'this point last period' : 'the period before'}`)), A.play.strip('insights')],
       body: [
+        tale && h('section.card', { id: 'open-story' }, h('button.recap-play', { onclick: () => A.story(v.start) }, h('span.badge', { style: { '--ch': '45' } }, icon('star')), h('span.row-main', null, h('b', null, v.current ? 'The story so far' : 'Play the story'), h('span.sub', null, 'This pay period in a minute')), icon('right'))),
         h('div.stats.facts', null, [['A day', amount(Math.round(total / elapsed.length)), 'days'], ['Biggest', biggest ? amount(Math.round(biggest.value)) : '–', 'biggest'],
           ['No-spend days', String(elapsed.filter(d => d.spent <= 0 && d.date >= v.firstEntry).length), 'days']].map(([name, value, page]) =>
           h('button', { onclick: () => A.open(page) }, h('span.fact-name', null, name), h('span.fact-value', null, value)))),
@@ -667,11 +652,12 @@
     const bill = (s.debts || []).find(d => d.id === 'card-bill');
     const held = v.state && v.state.fromBalance;
     return {
-      head: [title('Plan'), h('div.hero-main', null, h('p.hero-label', null, 'To spend this pay period'),
+      cls: strip(), head: [title('Plan'), h('div.hero-main', null, h('p.hero-label', null, 'To spend this pay period'),
         h('p.hero-number.small', { id: 'plan-pot' }, v.pot === null ? '–' : counting('pot', v.pot)),
         h('p.hero-message', null, v.pot === null ? 'Start with your salary or your balance.' : held ? `${periodName(v.start)}, held to what’s in your account` : `${periodName(v.start)}, after everything below`)),
-        segmented([['money', 'Money'], ['bills', 'Bills & debts'], ['goals', 'Goals & limits']], state.planTab, (planTab) => { state.planTab = planTab; A.render(); }, 'Part of your plan')],
+        segmented([['money', 'Money'], ['bills', 'Bills & debts'], ['goals', 'Goals & limits']], state.planTab, (planTab) => { state.planTab = planTab; A.render(); }, 'Part of your plan'), A.play.strip('plan')],
       body: { money: [
+        h('div.quick', null, h('button', { id: 'try-buy', onclick: () => A.open('whatif', 'buy') }, icon('calc'), 'What if I buy…'), h('button', { id: 'try-cut', onclick: () => A.open('whatif', 'cut') }, icon('trenddown'), 'What if I cut…')),
         h('section.card', { id: 'accounts' }, heading('wallet', 'Your money'),
           balances.debit || balances.card ? list([
             balances.debit && row({ lead: h('span.badge', { style: { '--ch': '225' } }, icon('bank')), title: 'Debit account', sub: 'Estimated now', end: amount(Math.round(balances.debit.value * 100) / 100), onclick: () => A.open('account', 'debit') }),
@@ -721,8 +707,8 @@
     }, h('span.preview', { 'data-art': id === 'auto' ? MATCHING[s.theme] : id, 'aria-hidden': 'true' }), name)));
     const name = h('input', { name: 'name', id: 'your-name', value: s.name, maxlength: 30, placeholder: 'Your name', autocomplete: 'given-name', 'aria-label': 'Your name', onchange: () => put({ name: name.value.trim() }) });
     return {
-      head: [h('div.title-row', null, h('button.round', { id: 'back', 'aria-label': 'Back', onclick: () => A.back() }, icon('left')), h('h1', null, 'You')),
-        h('label.name-field', null, h('span.avatar.big', null, s.name ? [...s.name][0].toUpperCase() : '?'), name)],
+      cls: strip(), head: [h('div.title-row', null, h('button.round', { id: 'back', 'aria-label': 'Back', onclick: () => A.back() }, icon('left')), h('h1', null, 'You')),
+        h('label.name-field', null, h('span.avatar.big', null, s.name ? [...s.name][0].toUpperCase() : '?'), name), A.play.strip('you')],
       body: [
         A.S.cloudAvailable && h('section.card', { id: 'auto' }, heading('phone', 'Automatic purchases'),
           list([go(A.lastText() ? 'check' : 'phone', A.lastText() ? 155 : 45, A.lastText() ? 'Connected' : 'Connect bank texts',
@@ -761,7 +747,7 @@
     };
   }
 
-  A.kit = { view, row, txRow, list, calm, plural, spentOnly, mark, limitText, goalChart, goalChip, debtChart, more, empty, counting, periodNav, TYPES, TYPES_BY };
+  A.kit = { dayCard, view, row, txRow, list, calm, plural, spentOnly, mark, limitText, goalChart, goalChip, debtChart, more, empty, counting, periodNav, TYPES, TYPES_BY };
   A.screens = { home, activity, insights, plan, you };
 
 })(window.App);

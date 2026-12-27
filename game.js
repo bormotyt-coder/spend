@@ -80,11 +80,59 @@
     return out;
   }
 
+  // ── Coins and the shop ─────────────────────────────────────
+  // Coins come from the same things as XP. Fixing an old entry can change them,
+  // but never takes back what you've bought.
+  const COINS = { start: 50, day: 10, quest: 30, payday: 100, debt: 150, goal: 100 };
+  // One thing can be worn in each of head, face, neck and back.
+  const OUTFITS = [
+    { id: 'beanie', name: 'Beanie', slot: 'head', price: 40, set: 'Everyday' },
+    { id: 'phones', name: 'Headphones', slot: 'head', price: 60, set: 'Everyday' },
+    { id: 'glasses', name: 'Round glasses', slot: 'face', price: 30, set: 'Everyday' },
+    { id: 'scarf', name: 'Woolly scarf', slot: 'neck', price: 30, set: 'Everyday' },
+    { id: 'pack', name: 'Backpack', slot: 'back', price: 50, set: 'Everyday' },
+    { id: 'ghutra', name: 'Ghutra and agal', slot: 'head', price: 80, set: 'Local' },
+    { id: 'shades', name: 'Sunglasses', slot: 'face', price: 40, set: 'Local' },
+    { id: 'fanscarf', name: 'Football scarf', slot: 'neck', price: 40, set: 'Local' },
+    { id: 'bisht', name: 'Bisht', slot: 'back', price: 90, set: 'Local' },
+    { id: 'crown', name: 'Crown', slot: 'head', price: 150, set: 'Dress-up' },
+    { id: 'wizard', name: 'Wizard hat', slot: 'head', price: 80, set: 'Dress-up' },
+    { id: 'space', name: 'Astronaut helmet', slot: 'head', price: 120, set: 'Dress-up' },
+    { id: 'patch', name: 'Pirate patch', slot: 'face', price: 30, set: 'Dress-up' },
+    { id: 'cape', name: 'Hero cape', slot: 'back', price: 70, set: 'Dress-up' },
+  ];
+  // 'match' follows your theme.
+  const WALLS = [{ id: 'match', name: 'Match my theme', price: 0 }, { id: 'stripes', name: 'Stripes', price: 30 }, { id: 'brick', name: 'Brick', price: 40 }, { id: 'stars', name: 'Starry', price: 50 }, { id: 'arches', name: 'Arches', price: 70 }];
+  const FLOORS = [{ id: 'match', name: 'Match my theme', price: 0 }, { id: 'checker', name: 'Checkerboard', price: 30 }, { id: 'carpet', name: 'Carpet', price: 40 }, { id: 'tiles', name: 'Patterned tiles', price: 60 }];
+  const PLACES = [
+    { id: 'home', name: 'The room' },
+    { id: 'arcade', name: 'Arcade', from: 'quest', how: 'Finish a weekly quest' },
+    { id: 'rooftop', name: 'Rooftop', from: 'payday', how: 'Reach payday in budget' },
+    { id: 'camp', name: 'Desert camp', from: 'debt', how: 'Clear a debt' },
+    { id: 'beach', name: 'Beach', from: 'goal', how: 'Finish a savings goal' },
+  ];
+  const goods = (kind) => ({ outfit: OUTFITS, wall: WALLS, floor: FLOORS })[kind];
+  const owns = (g, kind, id) => { const x = goods(kind).find(i => i.id === id); return !!x && (!x.price || (g.owned || []).includes(`${kind}:${id}`)); };
+  // The changes to save, or null if it can't be bought.
+  function purchase(g, kind, id, coins) {
+    const x = goods(kind).find(i => i.id === id);
+    if (!x || owns(g, kind, id) || x.price > coins) return null;
+    return Object.assign({ owned: [...(g.owned || []), `${kind}:${id}`], paid: (g.paid || 0) + x.price }, use(g, kind, id, true));
+  }
+  // Put something on or up. Outfits come off again if they're already on.
+  function use(g, kind, id, on) {
+    if (kind !== 'outfit') return { [kind]: id };
+    const { slot } = OUTFITS.find(i => i.id === id), wear = Object.assign({}, g.wear);
+    if (!on && wear[slot] === id) delete wear[slot]; else wear[slot] = id;
+    return { wear };
+  }
+
   // Total XP needed to be at a level: 0, 50, 150, 300, 500…
   const need = (level) => 25 * level * (level - 1);
   function levelFor(xp) { let n = 1; while (need(n + 1) <= xp) n++; return n; }
 
-  const EMPTY = { on: true, who: null, name: '', since: null, level: 1, log: {}, badges: {}, quest: null, seen: '', bond: {}, fed: 0, daily: null, top: 0 };
+  const EMPTY = { on: true, who: null, name: '', since: null, level: 1, log: {}, badges: {}, quest: null, seen: '', bond: {}, fed: 0, daily: null, top: 0,
+    owned: [], paid: 0, wear: {}, wall: 'match', floor: 'match', place: 'home', layout: {} };
   const gameOf = (settings) => Object.assign({}, EMPTY, settings.game);
   const spends = (items) => items.filter(t => t.kind === 'expense' && t.value !== null);
 
@@ -172,6 +220,8 @@
       friend: friendship(g),
       // Three to start with. The rest are earned by staying in budget.
       treats: Math.max(0, 3 + h.good + 3 * wins.quest + 5 * wins.payday + 5 * wins.debt - (g.fed || 0)),
+      coins: Math.max(0, COINS.start + COINS.day * h.good + COINS.quest * wins.quest + COINS.payday * wins.payday + COINS.debt * wins.debt + COINS.goal * wins.goal - (g.paid || 0)),
+      places: PLACES.filter(p => !p.from || wins[p.from] > 0).map(p => p.id),
       questNow: g.quest ? questState(g.quest, items, settings, days, today) : null,
     });
   }
@@ -229,6 +279,7 @@
     for (const item of ITEMS) {
       if (after.room.includes(item.id) && (item.level ? item.level > g.level : !before.room.includes(item.id))) news.push({ type: 'item', id: item.id, text: item.name });
     }
+    for (const p of PLACES) if (after.places.includes(p.id) && !before.places.includes(p.id)) news.push({ type: 'place', id: p.id, text: p.name });
     // Once a day: how yesterday went.
     let yesterday = null;
     if (g.seen !== today) {
@@ -240,5 +291,5 @@
     return { game: next, news, yesterday };
   }
 
-  return { TRICKS, FRIEND, friendship, interact, FULL, XP, CHARACTERS, ITEMS, BADGES, EMPTY, need, levelFor, gameOf, record, hearts, newQuest, questState, read, advance };
+  return { COINS, OUTFITS, WALLS, FLOORS, PLACES, owns, purchase, use, TRICKS, FRIEND, friendship, interact, FULL, XP, CHARACTERS, ITEMS, BADGES, EMPTY, need, levelFor, gameOf, record, hearts, newQuest, questState, read, advance };
 });

@@ -63,7 +63,7 @@
     currency: 'AED', payday: 20, cardDay: 21, salary: null, savings: null, fixed: {}, rules: {}, debts: [], subs: [], goals: [],
     // How you like the app
     name: '', theme: 'lagoon', mode: 'auto', tone: 'blunt', watch: ['delivery', 'fun'], limits: {}, cats: [], notSubs: [],
-    home: ['watch', 'limits', 'upcoming', 'pace', 'money', 'recent'], homeV: 0,
+    home: ['recent', 'money', 'upcoming'], homeV: 0,
     pattern: 'auto',
     // What's in your accounts, and the check that sets this period's money.
     accounts: {}, calib: null, defaultAccount: 'debit', dismissedMoney: false,

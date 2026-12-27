@@ -4,11 +4,16 @@ A spending tracker for iPhone, fed by bank text messages.
 
 ## Screens
 
-- **Home:** what is safe to spend today, a bar for each day of the pay period,
-  "Can I afford it?", purchases that arrived by themselves and are waiting for a
-  glance, things worth a look (counted twice, a price rise, texts that stopped),
-  a recap in the week after payday, watch list with limits, payments coming up,
-  streak and pace, and balances. Cards can be hidden and reordered.
+- **Home:** what is safe to spend today, latest purchases (new ones from your
+  bank first), balances, and payments coming up. Things worth a look (counted
+  twice, a price rise, texts that stopped) show only when there are any. Other
+  cards can be added and reordered.
+- **Find** (the magnifier on every tab): every screen, setting, shop, category,
+  debt, subscription, goal and transaction, by name or by what you'd call it.
+- **What if:** what a purchase does to your daily amount if you pay now, split it
+  or save up, and what cutting back is worth over a year (`whatif.js`).
+- **Pay period story:** a swipeable recap, offered in the week after payday and
+  always there under Insights.
 - **Activity:** every transaction by day, with search and category filters, or a
   calendar with each day's total and what's due.
 - **Insights:** where your salary goes (money flow), running total against the
@@ -23,12 +28,14 @@ A spending tracker for iPhone, fed by bank text messages.
   milestones (payday in budget, a cleared debt, a savings goal) add badges and
   furniture. One quest a week, picked from your habits. Levels and prizes are
   never taken away. You can pet, feed and teach them tricks,
-  ask them about your money, tap the furniture, and play Coin catch. The rules
+  ask them about your money, tap the furniture, and play Coin catch. Good days
+  also earn coins for outfits, wallpaper and floors; furniture can be moved; and
+  milestones open four more places (arcade, rooftop, desert camp, beach). The rules
   are in `game.js`, the characters in `puppet.js` (jointed and posed in code),
-  the room in `pixel.js`, the screens in `play.js`, the mini-game in `arcade.js`.
+  the room in `pixel.js`, the other places in `places.js`, the screens in `play.js`, the mini-game in `arcade.js`.
 - **A page for each thing** (`pages.js`): every category, shop, debt,
   subscription, goal, account, day and pay period opens its own page.
-- **You:** automatic purchases, the game, name, six themes (light and dark), backgrounds, tone of voice, own
+- **You:** automatic purchases, the game, name, eight themes (light and dark), backgrounds, tone of voice, own
   categories, balances, account, Shortcut key and CSV export.
 
 ## How it counts
@@ -45,6 +52,8 @@ A spending tracker for iPhone, fed by bank text messages.
   that first payment isn't counted again.
 - A purchase reported by both a bank text and Apple Pay (same amount, within 30
   minutes) counts once.
+- A purchase typed in and also texted by the bank (same amount and shop, within a
+  day) counts once. Open the typed one to count both.
 - Credit card purchases count when made; paying the card bill is ignored.
 - Default currency AED. USD is converted at the peg (3.6725).
 
@@ -98,13 +107,13 @@ one-time passcode are dropped, not stored. Create a new key to revoke the old on
 
 ## Code
 
-Plain JavaScript, no build step. `parser.js`, `plan.js` and `stats.js` are the
-rules; `store.js` is storage; `ui.js`, `sheets.js`, `screens.js`, `pages.js` and `setup.js`
+Plain JavaScript, no build step. `parser.js`, `plan.js`, `stats.js`, `whatif.js` and `game.js` are the
+rules; `store.js` is storage; `ui.js`, `sheets.js`, `screens.js`, `pages.js`, `more.js` and `setup.js`
 are the interface; `sw.js` lets the app open offline.
 
 ## Credits
 
-- Icons: [Lucide](https://lucide.dev) (ISC).
+- Icons: pixel icons drawn for this app (`pixicons.js`), and [Lucide](https://lucide.dev) (ISC).
 - Shop logos (`brands.js`, built by `tools/make-brands.js`):
   [Simple Icons](https://simpleicons.org) (CC0),
   [SVG Logos](https://github.com/gilbarbara/logos) (CC0) and

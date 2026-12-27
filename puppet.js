@@ -4,7 +4,7 @@
 // ═══════════════════════════════════════════════════════════════
 window.SpendPuppet = (function () {
   'use strict';
-  const S = 40, GROUND = 38, K = '#2b1a33', TEAR = '#6fd0ff', BLUSH = '#ff8f8f';
+  const S = 40, UP = 10, H = S + UP, GROUND = 38, K = '#2b1a33', TEAR = '#6fd0ff', BLUSH = '#ff8f8f';
 
   // ── Colour and shapes ──────────────────────────────────────
   const rgb = (c) => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
@@ -31,16 +31,17 @@ window.SpendPuppet = (function () {
   };
   const both = (a, b) => (x, y) => a(x, y) && b(x, y);
 
+  // Rows run from -UP (room for a hat) to S.
   function figure() {
-    const g = new Array(S * S).fill('');
-    const get = (x, y) => x < 0 || y < 0 || x >= S || y >= S ? '' : g[y * S + x];
-    const set = (x, y, c) => { if (x >= 0 && y >= 0 && x < S && y < S) g[y * S + x] = c; };
+    const g = new Array(S * H).fill(''), within = (x, y) => x >= 0 && y >= -UP && x < S && y < S, at = (x, y) => (y + UP) * S + x;
+    const get = (x, y) => within(x, y) ? g[at(x, y)] : '';
+    const set = (x, y, c) => { if (within(x, y)) g[at(x, y)] = c; };
     // A rounded, shaded shape. `flat` parts are markings: no shading, no edge.
     function part(test, colour, flat) {
-      const m = new Uint8Array(S * S), on = (x, y) => x >= 0 && y >= 0 && x < S && y < S && m[y * S + x];
-      for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) if (test(x + .5, y + .5)) m[y * S + x] = 1;
+      const m = new Uint8Array(S * H), on = (x, y) => within(x, y) && m[at(x, y)];
+      for (let y = -UP; y < S; y++) for (let x = 0; x < S; x++) if (test(x + .5, y + .5)) m[at(x, y)] = 1;
       const edge = [];
-      for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      for (let y = -UP; y < S; y++) for (let x = 0; x < S; x++) {
         if (on(x, y)) set(x, y, flat ? colour : !on(x, y + 1) || !on(x + 1, y) || !on(x + 1, y + 1) ? mix(colour, '#5a2a4a', .3) : !on(x, y - 1) || !on(x - 1, y - 1) ? mix(colour, '#ffffff', .38) : colour);
         else if (!flat && get(x, y) && (on(x + 1, y) || on(x - 1, y) || on(x, y + 1) || on(x, y - 1))) edge.push([x, y]);
       }
@@ -51,11 +52,11 @@ window.SpendPuppet = (function () {
     const dot = (x, y, w, h, colour) => { for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) set(Math.round(x) + i, Math.round(y) + j, colour); };
     function done() {
       const c = document.createElement('canvas'), ctx = c.getContext('2d');
-      c.width = c.height = S;
+      c.width = S; c.height = H;
       const out = [];
-      for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) if (!get(x, y) && (get(x + 1, y) || get(x - 1, y) || get(x, y + 1) || get(x, y - 1))) out.push([x, y]);
+      for (let y = -UP; y < S; y++) for (let x = 0; x < S; x++) if (!get(x, y) && (get(x + 1, y) || get(x - 1, y) || get(x, y + 1) || get(x, y - 1))) out.push([x, y]);
       for (const [x, y] of out) set(x, y, K);
-      for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) if (get(x, y)) { ctx.fillStyle = get(x, y); ctx.fillRect(x, y, 1, 1); }
+      for (let y = -UP; y < S; y++) for (let x = 0; x < S; x++) if (get(x, y)) { ctx.fillStyle = get(x, y); ctx.fillRect(x, y + UP, 1, 1); }
       return c;
     }
     return { part, stain, dot, done, get };
@@ -112,7 +113,7 @@ window.SpendPuppet = (function () {
         if (!p.lying) { F.part(limb(25, by + 5, tx, ty + 4, 2, 4.2), o); F.part(ell(tx + .5, ty, 3.9, 4.4), o); F.stain(ell(tx + .8, ty - 2.6, 4.4, 3), cream); }
         F.part(p.lying ? ell(26, 32, 9.5, 5.6) : ell(20, by, 6.3, 6.6), o);
         F.stain(p.lying ? ell(24, 35, 6, 2.6) : ell(20, by + 1.5, 3.8, 5), cream);
-        paws(F, p, '#8a4f36');
+        paws(F, p, '#8a4f36'); F.dress('body');
         for (const s of [-1, 1]) {
           const e = p.ear + (s > 0 ? p.twitch : 0), bx = x + s * 6.5, tip = [x + s * (11.6 + e * 1.6), y - 14.5 + e * 6];
           F.part(poly([bx - s * 5.2, y - 5], tip, [bx + s * 4.4, y - .5]), o);
@@ -136,6 +137,7 @@ window.SpendPuppet = (function () {
         F.part(p.lying ? ell(26, 32, 9.5, 5.6) : ell(20, by - 1, 7, 7.4), b);
         F.stain(p.lying ? ell(23, 34, 6, 3) : ell(20, by, 5, 6.4), cream);
         if (!p.lying) for (const [i, j] of [[-3, -1], [0, 0], [3, -1], [-2, 2], [2, 2], [0, 4]]) F.dot(20 + i - .5, by + j, 1, 2, '#c08e6c');
+        F.dress('body');
         // The hood, with a cowlick, and the dark tear mark falcons have.
         F.part(poly([x - 2, y - 7], [x + 1 + p.twitch * 2, y - 12.5 + p.ear * 2], [x + 4, y - 7]), d);
         F.part(ell(x, y, 9.4, 8), cream);
@@ -164,6 +166,7 @@ window.SpendPuppet = (function () {
         F.part(ell(x, y, 12, 12), gold);
         F.stain((a, c) => { const r = Math.hypot(a - x, c - y); return r > 9 && r < 10; }, deep);
         for (const q of [0, 1, 2, 3, 4, 5, 6, 7]) F.dot(x + Math.cos(q * .785) * 10.8 - .5, y + Math.sin(q * .785) * 10.8 - .5, 1, 1, '#fff0a6');
+        F.dress('body');
         // A shine that sweeps across.
         const sweep = (f % 28) * 1.6 - 14;
         F.stain((a, c) => { const r = Math.hypot(a - x, c - y), t = a - x + (c - y) * .5 - sweep; return r < 9 && t > 0 && t < 2.4; }, '#fff3b8');
@@ -180,7 +183,7 @@ window.SpendPuppet = (function () {
         F.part(p.lying ? ell(26, 32, 9.5, 5.6) : ell(20, by, 6.2, 6.8), o);
         F.stain(p.lying ? ell(22, 35, 5, 2.4) : ell(20, by + 1.5, 3.6, 5), cream);
         if (p.lying) for (const q of [24, 28, 32]) F.stain(box(q, 26, 1.4, 5), d); else for (const q of [-2, 1]) { F.stain(box(13, by + q, 3, 1.2), d); F.stain(box(24, by + q, 3, 1.2), d); }
-        paws(F, p, cream);
+        paws(F, p, cream); F.dress('body');
         for (const s of [-1, 1]) {
           const e = p.ear + (s > 0 ? p.twitch : 0), bx = x + s * 6, tip = [x + s * (8 + e * 3), y - 12.5 + e * 4.5];
           F.part(poly([bx - s * 4.6, y - 5], tip, [bx + s * 3.6, y - 2]), o); F.stain(poly([bx - s * 2, y - 5], [tip[0] - s * .4, tip[1] + 3], [bx + s * 1.8, y - 4]), '#ffa7b5');
@@ -203,7 +206,7 @@ window.SpendPuppet = (function () {
         else { F.part(ell(28, 26, 5.4, 6), o); F.part(ell(28, 21.4, 2.8, 2.2), d); }
         F.part(p.lying ? ell(26, 32, 9.5, 5.6) : ell(20, by + .5, 6.4, 6.6), o);
         if (!p.lying) { F.part(box(13.6, by - .5, 12.8, 5, 1.4), '#d8405a'); F.stain(box(13, by + 1.2, 14, 1.2), '#ffcf6b'); for (const q of [15, 18, 21, 24]) F.dot(q, by + 4, 1, 2, '#ffcf6b'); }
-        paws(F, p, d);
+        paws(F, p, d); F.dress('body');
         for (const s of [-1, 1]) { const e = p.ear * 2 + (s > 0 ? p.twitch * 2 : 0); F.part(ell(x + s * 9.4, y - 4 + e, 3.2, 1.9), o); F.stain(ell(x + s * 9.6, y - 3.8 + e, 1.8, .8), '#ff9aa8'); }
         F.part(ell(x, y - 1, 8, 7.6), o);
         F.part(ell(x + p.look * .3, y - 8, 4.4, 2.6), d); F.part(ell(x + 2 + p.twitch, y - 9.6, 2.2, 1.8), d);
@@ -229,6 +232,7 @@ window.SpendPuppet = (function () {
           for (let q = 0; q < 3; q++) F.dot(17 + q * 2.4, by + 1 - ((f >> 1) + q * 2) % 4, 1, 1 + ((f >> 1) + q * 2) % 4, ['#8dffd2', '#ffd34d', '#ff7a93'][q]);
           F.dot(15, by + 4, 2, 1, d); F.dot(23, by + 4, 2, 1, d);
         }
+        F.dress('body');
         F.part(limb(x, y - 8, x + p.wag * .8, y - 11.5 + p.ear * 1.5, .7), d); F.part(ell(x + p.wag, y - 12 + p.ear * 1.5, 1.9, 1.9), glow ? '#ff5d6c' : '#ffb1b8');
         for (const s of [-1, 1]) F.part(box(x + (s < 0 ? -12.4 : 10), y - 3, 2.6, 6, 1), d);
         F.part(box(x - 10, y - 8, 20, 15.4, 4), o);
@@ -284,26 +288,73 @@ window.SpendPuppet = (function () {
   // How each mood stands when nothing else is going on.
   const STANCE = { happy: { mouth: 'smile', blush: true }, calm: {}, worried: POSES.worry, sad: POSES.sad, sleep: POSES.sleep, faint: POSES.faint };
 
+  // ── Things to wear ─────────────────────────────────────────
+  // Where they sit on each head: its centre row, half-width, crown, eyes and neck.
+  const FIT = {
+    fox: { y: 15, w: 10, top: -7, eye: 0, gap: 5, neck: 8.6 }, falcon: { y: 15, w: 9.4, top: -7, eye: 0, gap: 5, neck: 8.2 }, coin: { y: 18, w: 9.5, top: -10, eye: -1, gap: 4, neck: 9 },
+    cat: { y: 15, w: 10, top: -7, eye: -1, gap: 5, neck: 8.2 }, camel: { y: 14, w: 8, top: -8, eye: -1, gap: 4, neck: 9.6 }, robot: { y: 14, w: 10, top: -7.6, eye: -1, gap: 4, neck: 8 },
+  };
+  // Each piece draws itself behind everything, on the body, or over the top.
+  const lens = (F, a, fill, rim, shine) => {
+    for (const s of [-1, 1]) { const x = a.x + a.look + s * a.gap, y = a.y + a.eye; if (fill) F.part(box(x - 3.6, y - 2.8, 7.2, 5.6, 1.6), fill); else F.part(both(ell(x + (s < 0 ? .5 : .5) - .5, y, 4.1, 3.8), (u, v) => !ell(x, y, 2.9, 2.7)(u, v)), rim, true); if (shine) F.dot(x - 2, y - 2, 2, 1, shine); }
+    F.dot(a.x + a.look - 1, a.y + a.eye - 1, 2, 1, rim);
+    for (const s of [-1, 1]) F.dot(a.x + a.look + (s < 0 ? -a.gap - 6 : a.gap + 4), a.y + a.eye - 1, 2, 1, rim);
+  };
+  const wrap = (F, a, one, two) => {
+    const y = a.y + a.neck;
+    F.part(box(a.x - 7, y - 1, 14, 3.6, 1.7), one); for (let i = -6; i < 7; i += 4) F.stain(box(a.x + i, y - 2, 1.8, 5), two);
+    F.part(poly([a.x + 2, y + 1], [a.x + 7, y + 1], [a.x + 6.6 + a.wag, y + 10], [a.x + 2.4 + a.wag, y + 10]), one); F.stain((u, v) => u > a.x + 1 && u < a.x + 9 && v > y + 3 && Math.floor(v - y) % 4 < 2, two);
+  };
+  const WEAR = {
+    beanie: { over(F, a) { const y = a.y + a.top; F.part((u, v) => ell(a.x, y + 3, a.w * .92, 8)(u, v) && v < y + 3, '#4a7fd6'); F.part(box(a.x - a.w * .94, y + 1.4, a.w * 1.88, 3, 1.3), '#ffd34d'); F.part(ell(a.x, y - 5.6, 2.4, 2.3), '#fff6e5'); } },
+    phones: { over(F, a) { const y = a.y; F.part(both(ell(a.x, y - 1, a.w + 2.2, -a.top + 3.2), (u, v) => v < y - 1 && !ell(a.x, y - 1, a.w + .2, -a.top + .8)(u, v)), '#3a3358'); for (const s of [-1, 1]) F.part(box(a.x + s * (a.w + .6) - 2, y - 3, 4, 7, 1.6), '#ff5d8f'); } },
+    glasses: { over(F, a) { lens(F, a, null, '#5a3a8a'); } },
+    scarf: { over(F, a) { wrap(F, a, '#3fae68', '#fff6e5'); } },
+    fanscarf: { over(F, a) { wrap(F, a, '#d8304a', '#fff6e5'); const y = a.y + a.neck; for (let i = 0; i < 3; i++) F.dot(a.x + 2.6 + a.wag + i * 1.6, y + 10, 1, 2, '#ffd34d'); } },
+    pack: { behind(F, a) { F.part(box(8, a.by - 7, 24, 12.5, 3.4), '#e8833a'); F.part(box(9.4, a.by - 9.4, 21, 4, 1.8), '#b85a22'); }, body(F, a) { if (a.who === 'coin') return; for (const s of [-1, 1]) F.part(box(a.x + s * 4.6 - 1, a.by - 6, 2, 9.4), '#b85a22'); } },
+    ghutra: { behind(F, a) { F.part(poly([a.x - a.w + 1, a.y - 4], [a.x + a.w - 1, a.y - 4], [a.x + a.w + 3.2, a.y + 12], [a.x - a.w - 3.2, a.y + 12]), '#fdf6ee'); }, over(F, a) {
+      const y = a.y + a.top, chk = (u, v) => (Math.floor(u) + Math.floor(v)) % 3 === 0;
+      const cloth = (test) => { F.part(test, '#fdf6ee'); F.stain((u, v) => test(u, v) && chk(u, v), '#e2506a'); };
+      cloth((u, v) => ell(a.x, y + 4, a.w + .8, 8)(u, v) && v < y + 4.4);
+      for (const s of [-1, 1]) cloth(poly([a.x + s * (a.w - 1.6), y + 3], [a.x + s * (a.w + 1.8), y + 3], [a.x + s * (a.w + 3.2), a.y + 11], [a.x + s * (a.w - .8), a.y + 10]));
+      F.part(box(a.x - a.w * .82, y - 1.4, a.w * 1.64, 1.8, .8), '#33283f'); F.part(box(a.x - a.w * .9, y + 1, a.w * 1.8, 1.8, .8), '#33283f'); } },
+    shades: { over(F, a) { lens(F, a, '#33283f', '#33283f', '#8fd3ff'); } },
+    bisht: { body(F, a) {
+      if (a.who === 'coin') { F.part((u, v) => ell(a.x, a.y, 12.6, 12.6)(u, v) && v > a.y + 3.4 && Math.abs(u - a.x) > (12 - (v - a.y)) * .3 + 1.5, '#3b2a4a'); F.stain((u, v) => ell(a.x, a.y, 12.6, 12.6)(u, v) && v > a.y + 3.4 && Math.abs(Math.abs(u - a.x) - (12 - (v - a.y)) * .3 - 2) < .8, '#ffcf4d'); return; }
+      for (const s of [-1, 1]) { F.part(poly([20 + s * 1.6, a.by - 7], [20 + s * 7.6, a.by - 6], [20 + s * 9.4, a.by + 8], [20 + s * 3.2, a.by + 8]), '#3b2a4a'); F.stain(poly([20 + s * 1.4, a.by - 7], [20 + s * 3, a.by - 7], [20 + s * 4.6, a.by + 8], [20 + s * 3, a.by + 8]), '#ffcf4d'); } }, over(F, a) {
+      if (a.who === 'coin') return;
+      for (const [sh, hand] of [[a.p.shL, a.p.handL], [a.p.shR, a.p.handR]]) { const mx = sh[0] + (hand[0] - sh[0]) * .62, my = sh[1] + (hand[1] - sh[1]) * .62; F.part(limb(sh[0], sh[1], mx, my, 2.3, 2.7), '#3b2a4a'); F.stain(ell(mx, my, 1.4, 1.4), '#ffcf4d'); } } },
+    crown: { over(F, a) { const y = a.y + a.top + 1.6, w = a.w * .74; F.part(poly([a.x - w, y + 1.6], [a.x - w - .8, y - 6.4], [a.x - w * .48, y - 2.6], [a.x, y - 8], [a.x + w * .48, y - 2.6], [a.x + w + .8, y - 6.4], [a.x + w, y + 1.6]), '#ffc93a'); F.dot(a.x - 1, y - 2, 2, 2, '#ff4d6a'); F.dot(a.x - w + 1, y - 1, 1, 1, '#6fd0ff'); F.dot(a.x + w - 2, y - 1, 1, 1, '#6fd0ff'); } },
+    wizard: { over(F, a) { const y = a.y + a.top + 2.4; F.part(poly([a.x - a.w * .72, y], [a.x + a.w * .72, y], [a.x + 3 + a.wag, y - 12]), '#6a4bd0'); F.part(poly([a.x + 1 + a.wag, y - 10], [a.x + 5 + a.wag, y - 9], [a.x + 8 + a.wag, y - 6.6], [a.x + 3 + a.wag, y - 7]), '#6a4bd0'); F.part(box(a.x - a.w - 2.4, y - 1, a.w * 2 + 4.8, 2.8, 1.4), '#4f35a8'); F.stain(box(a.x - a.w * .7, y - 3, a.w * 1.4, 1.6), '#ffd34d'); F.dot(a.x - 2, y - 6, 2, 1, '#ffd34d'); F.dot(a.x + 2, y - 8, 1, 1, '#ffd34d'); } },
+    space: { over(F, a) { const out = ell(a.x, a.y - .6, a.w + 3.4, -a.top + 4.8), inn = ell(a.x + a.look * .3, a.y, a.w - .2, -a.top + 1.2); F.part((u, v) => out(u, v) && !inn(u, v), '#e9eef8'); F.stain((u, v) => inn(u, v) && !ell(a.x, a.y, a.w - 1.4, -a.top)(u, v), '#8fb4e8'); F.dot(a.x - a.w + 2, a.y - 5, 1, 3, '#ffffff'); F.dot(a.x - a.w + 3, a.y - 6, 2, 1, '#ffffff'); for (const s of [-1, 1]) F.part(box(a.x + s * (a.w + 2.4) - 1.4, a.y - 2, 2.8, 5, 1), '#ff7a3d'); } },
+    patch: { over(F, a) { const x = a.x + a.look - a.gap, y = a.y + a.eye; F.stain(limb(a.x - a.w, y - 4.6, a.x + a.w, y - 5.4, .7), K); F.stain(limb(x, y, x + 1, y - 5, .7), K); F.part(ell(x, y, 3.4, 3.2), '#2b1a33'); F.dot(x - 1, y - 1, 1, 1, '#6d5a78'); } },
+    cape: { behind(F, a) { const w = a.wag; if (a.who === 'coin') { F.part(poly([10, a.y + 1], [30, a.y + 1], [35 + w, 37], [5 + w, 37]), '#e23a55'); return; } F.part(poly([14, a.by - 6], [26, a.by - 6], [33.5 + w, a.by + 8.6], [6.5 + w, a.by + 8.6]), '#e23a55'); F.stain((u, v) => v > a.by - 3 && (Math.floor(u - w * .5) % 6 === 0), '#a8203c'); }, over(F, a) { if (a.who === 'coin') return; const y = a.y + a.neck; F.part(box(a.x - 6, y - 1, 12, 2.4, 1), '#e23a55'); F.part(ell(a.x, y + 1, 1.8, 1.8), '#ffc93a'); } },
+  };
+
   const sheets = new Map();
   // One frame, as a 40×40 canvas with the feet on row 38.
-  function draw(id, pose, f = 0, mood = 'calm') {
+  function draw(id, pose, f = 0, mood = 'calm', wear = null) {
     const who = CAST[id] ? id : 'fox';
     const base = REST(f), stance = STANCE[mood] || {}, set = (part) => typeof part === 'function' ? part(f) : part;
     const p = Object.assign(base, pose === 'idle' || pose === 'walk' || pose === 'look' || pose === 'sit' ? set(stance) : null, set(POSES[pose] || POSES.idle));
     if (base.eyes === 'shut' && f % 38 < 2 && pose === 'idle' && mood !== 'sad') p.eyes = 'shut';
     if (who === 'coin' && p.lying) Object.assign(p, POSES.sit(), { lying: false, hx: 0, eyes: 'shut' });
-    const key = `${who}${JSON.stringify(p)}${who === 'coin' ? f % 28 : who === 'robot' ? f % 40 : ''}`;
+    const key = `${wear ? Object.values(wear).join() : ''}${who}${JSON.stringify(p)}${who === 'coin' ? f % 28 : who === 'robot' ? f % 40 : ''}`;
     if (sheets.has(key)) return sheets.get(key);
     if (sheets.size > 500) sheets.clear();
     p.shL = [15.5 + p.hx * .3, p.by - 3]; p.shR = [24.5 + p.hx * .3, p.by - 3];
     if (p.lying) { p.shL = [14, 33]; p.shR = [21, 33]; }
     if (who === 'coin') { const out = (h, s) => h[1] > 26 ? [20 + s * 14, h[1] - 6] : [20 + s * Math.max(Math.abs(h[0] - 20), h[1] < 20 ? 13 : 8), h[1]]; p.handL = out(p.handL, -1); p.handR = out(p.handR, 1); }
-    const F = figure();
+    const F = figure(), fit = FIT[who], on = p.lying ? { head: (wear || {}).head, face: (wear || {}).face } : wear || {};
+    const a = { x: 20 + p.hx, y: who === 'coin' ? 18 + p.hy + (p.by - 28) : fit.y + p.hy, by: p.by, look: p.look, wag: p.wag, eyes: p.eyes, w: fit.w, top: fit.top, eye: fit.eye, gap: fit.gap, neck: fit.neck, who, f, p };
+    F.dress = (when) => { for (const slot of ['back', 'neck', 'head', 'face']) { const g = WEAR[on[slot]]; if (g && g[when]) g[when](F, a); } };
+    F.dress('behind');
     CAST[who].draw(F, p, f);
+    F.dress('over');
     const c = F.done();
     sheets.set(key, c);
     return c;
   }
 
-  return { S, GROUND, K, TEAR, draw, treat: (id) => (CAST[id] || CAST.fox).treat, CAST: Object.keys(CAST), POSES: Object.keys(POSES) };
+  return { S, UP, H, GROUND, WEAR: Object.keys(WEAR), K, TEAR, draw, treat: (id) => (CAST[id] || CAST.fox).treat, CAST: Object.keys(CAST), POSES: Object.keys(POSES) };
 })();

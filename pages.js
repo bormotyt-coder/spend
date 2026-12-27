@@ -6,7 +6,7 @@
   'use strict';
   const { L, T, P, state, h, icon, today, shortDate, monthYear, periodName, dayName, weekday, money, whole, wholeUp, amount, sum, category, badge, logo, heading,
     meter, limitMeter, toast, MONTHS } = A;
-  const { view, row, txRow, list, calm, plural, spentOnly, mark, limitText, goalChart, goalChip, debtChart, more, empty, counting, periodNav, TYPES, TYPES_BY } = A.kit;
+  const { dayCard, view, row, txRow, list, calm, plural, spentOnly, mark, limitText, goalChart, goalChip, debtChart, more, empty, counting, periodNav, TYPES, TYPES_BY } = A.kit;
 
   const FIXED = L.FIXED.map(([id]) => id);
   const EVERY = { month: 'a month', '2weeks': 'every 2 weeks', year: 'a year' };
@@ -284,6 +284,7 @@
         head: [top('Your daily amount'), big('Safe to spend today', counting('today', Math.max(0, Math.floor(st.leftToday + 1e-6))), `${whole(Math.max(0, st.leftInPeriod))} for ${plural(st.daysLeft, 'day')}`)],
         body: [
           says('Here’s how I get to your number. Tap a line to look inside it.', 'calm'),
+          dayCard(v),
           card('sum', 'calc', 'This pay period', h('div.sum', null,
             st.fromBalance ? [line('Your account, after what’s still due', amount(st.pot), () => A.open('account', 'debit')), h('p.sub', null, 'Your account holds less than your plan expects, so I use the account.')]
               : [line('Salary', amount(s.salary), () => A.sheets.income()), minus('Savings', s.savings || 0, () => A.open('savings')), minus('Debts & instalments', a.loans, () => A.open('debts')), minus('Subscriptions', a.subs, () => A.open('subs')),
@@ -291,7 +292,7 @@
             minus('Spent before today', before, () => A.open('days')), line('Left this morning', amount(st.pot - before), null, 'total'))),
           card('today-sum', 'clock', 'Today', h('div.sum', null, line(`Split over ${plural(st.daysLeft, 'day')}`, amount(Math.floor(st.daily * 100) / 100)), minus('Spent today', st.spentToday, () => A.open('day', today())),
             line(st.leftToday < 0 ? 'Over today' : 'Left today', amount(Math.round(st.leftToday * 100) / 100), null, 'total'), st.tomorrow !== null && line('Tomorrow, if you stop now', amount(Math.max(0, Math.floor(st.tomorrow)))))),
-          h('div.quick', null, h('button', { onclick: () => A.sheets.afford() }, icon('calc'), 'Can I afford it?'), h('button', { onclick: () => A.open('days') }, icon('calendar'), 'Every day')),
+          h('div.quick', null, h('button', { onclick: () => A.open('whatif', 'buy') }, icon('calc'), 'What if I buy…'), h('button', { onclick: () => A.open('days') }, icon('calendar'), 'Every day')),
         ],
       };
     },

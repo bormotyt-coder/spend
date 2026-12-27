@@ -12,7 +12,7 @@
   const PAL = { k: K, w: '#ffffff', r: '#ff4d6a', y: '#ffc93a', d: '#d98f1a', b: '#6fd0ff' };
 
   // onEnd(score) is called once per round, and returns what to say about it.
-  A.arcade = function play({ who, best, onEnd }) {
+  A.arcade = function play({ who, wear, best, onEnd }) {
     const canvas = h('canvas.px', { 'aria-label': 'Slide to move and catch the coins', role: 'img' }), ctx = canvas.getContext('2d');
     const score = h('b.pixel', { id: 'score' }, '0'), clock = h('span.pixel', null, `${TIME}s`), lives = h('span.hearts');
     const panel = h('div.arcade-panel');
@@ -36,9 +36,9 @@
       r(84, 14, 12, 12, '#fff3c4'); r(82, 16, 16, 8, '#fff3c4'); r(86, 12, 8, 16, '#fff3c4'); r(88, 17, 3, 3, '#e6d69a'); r(93, 21, 2, 2, '#e6d69a');
       for (const [x, w, hh] of [[4, 6, 26], [12, 8, 40], [22, 5, 22], [31, 4, 58], [40, 9, 30], [54, 6, 44], [66, 10, 24], [80, 5, 36], [90, 8, 28], [101, 7, 46]]) { r(x, ground - hh, w, hh, '#3a2152'); for (let y = ground - hh + 3; y < ground - 6; y += 5) for (let q = 1; q < w - 1; q += 3) if ((x + y + q) % 4) r(x + q, y, 1, 2, '#ffcf6b'); }
       r(0, ground - 5, GW, 30, '#d9643f'); for (let x = 0; x < GW; x += 28) { r(x, ground - 8, 16, 3, '#d9643f'); r(x + 3, ground - 9, 10, 1, '#f08a5a'); } r(0, ground + 4, GW, 20, '#a8402f'); for (let x = 3; x < GW; x += 13) r(x, ground + 8, 5, 1, '#c95a3f');
-      const img = U.draw(who, g.act, g.act === 'walk' ? Math.floor(g.walk) : f, g.lives === 1 ? 'worried' : 'happy');
+      const img = U.draw(who, g.act, g.act === 'walk' ? Math.floor(g.walk) : f, g.lives === 1 ? 'worried' : 'happy', wear);
       r(g.x - 11, ground + 4, 22, 1, '#7d2f28');
-      ctx.save(); ctx.translate(Math.round(g.x), 0); if (g.side < 0) ctx.scale(-1, 1); ctx.globalAlpha = g.hurt > 0 && f % 2 ? .4 : 1; ctx.drawImage(img, -20, ground - 34); ctx.restore();
+      ctx.save(); ctx.translate(Math.round(g.x), 0); if (g.side < 0) ctx.scale(-1, 1); ctx.globalAlpha = g.hurt > 0 && f % 2 ? .4 : 1; ctx.drawImage(img, -20, ground - 34 - U.UP); ctx.restore();
       for (const c of g.things) X.paint(ctx, c.kind === 'bill' ? BILL : c.kind === 'gem' ? GEM : COIN[Math.floor(f / 3 + c.x) % 2], PAL, Math.round(c.x) - 4, Math.round(c.y));
       for (const b of g.bits) r(b.x, b.y, 2, 2, b.c);
     }

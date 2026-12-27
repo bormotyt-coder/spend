@@ -11,8 +11,10 @@
   let settle = 0, arrived = false, fade = 0;
 
   // Plays the entrance once; later redraws stay still.
-  function enter() {
+  // dir: 'in' and 'out' of something, or 'next' and 'prev' between tabs.
+  function enter(dir = '') {
     const screen = $('screen');
+    screen.dataset.dir = dir;
     screen.classList.remove('enter');
     void screen.offsetWidth;                      // restart the animations
     screen.classList.add('enter');
@@ -59,6 +61,7 @@
     for (const b of document.querySelectorAll('[data-tab]')) {
       if (b.dataset.tab === root()) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
     }
+    for (const rows of $('screen').querySelectorAll('.rows')) [...rows.children].slice(0, 9).forEach((li, i) => li.style.setProperty('--n', String(i)));
     slidePill();
     shade();
     for (const n of $('screen').querySelectorAll('[data-count]')) {
@@ -72,10 +75,11 @@
 
   // Go to a screen, optionally already filtered.
   A.show = (tab, filter) => {
+    const order = Object.keys(TABS), was = order.indexOf(root()), will = order.indexOf(tab);
     state.trail = [];
     state.tab = tab;
     Object.assign(state, { category: null, day: null, query: '' }, filter);
-    enter();
+    enter(was === will || was < 0 || will < 0 ? '' : will > was ? 'next' : 'prev');
     $('screen').scrollTop = 0;
     A.render(true);
   };
@@ -86,7 +90,7 @@
     state.trail.push({ tab, page, period, day, category: cat, query, planTab, listView, top: $('screen').scrollTop });
     if (A.screens[name]) state.tab = name; else Object.assign(state, { tab: 'page', page: { name, id } });
     history.pushState({ spend: state.trail.length }, '');
-    enter();
+    enter('in');
     $('screen').scrollTop = 0;
     A.render(true);
   };
@@ -95,7 +99,7 @@
     if (!was) { if (state.tab === 'page' || !TABS[state.tab]) A.show('home'); return; }
     const { top, ...place } = was;
     Object.assign(state, place);
-    enter();
+    enter('out');
     A.render();
     $('screen').scrollTop = top;
   }
@@ -168,6 +172,8 @@
   $('open-add').append(icon('plus'));
   document.querySelector('.tabbar').prepend(h('span.pill', { 'aria-hidden': 'true' }));
   $('open-add').addEventListener('click', () => A.sheets.entry(null));
+  document.body.prepend(h('div.drift', { 'aria-hidden': 'true' }, Array.from({ length: 12 }, (_, i) => h('i', { style: { '--x': `${(i * 37 + 9) % 100}%`, '--t': `${13 + (i * 7) % 11}s`, '--w': `${-(i * 5) % 19}s` } }))));
+  document.addEventListener('click', (ev) => { if (ev.clientX && ev.target.closest('.primary, .quick button, .tabbar button, .chip, .jump button, .wide, .good, .way button')) A.sparks(ev.clientX, ev.clientY); }, true);
   try { if (localStorage.getItem('spend_hide')) document.documentElement.classList.add('hide-amounts'); } catch { /* storage off */ }
 
   // Texts arrive while the app is in the background.

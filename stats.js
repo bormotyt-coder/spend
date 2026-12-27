@@ -99,8 +99,8 @@
 
   // One purchase can be reported more than once. Marks the extra copy as not
   // counted, unless you chose its type yourself. Changes the items it is given.
-  function tidy(items) {
-    const done = new Set();
+  function tidy(items, settings) {
+    const done = new Set(), no = new Set((settings || {}).dismissed || []);
     const text = (t) => t.row.raw_text || '';
     const mine = (t) => ((t.row.edits || {}).kind !== undefined);
     const live = (t) => t.kind === 'expense' && t.value !== null && !done.has(t);
@@ -119,6 +119,23 @@
       const touched = (t) => Object.keys(t.row.edits || {}).length > 0;
       if (touched(w) && !touched(twin)) { drop(twin, 'Same purchase as Apple Pay'); done.add(w); }
       else { drop(w, 'Same purchase as the bank text'); done.add(twin); }
+    }
+    // Typed in by you, then texted by your bank: the same amount within a day, at
+    // the same shop or with no shop given. The text stays, with your category and note.
+    for (const m of items.filter(t => !text(t) && !t.split && live(t) && !mine(t))) {
+      const key = P.merchantKey(m.merchant);
+      const twin = items.find(t => {
+        if (!text(t) || !live(t) || mine(t) || t.amount !== m.amount || t.currency !== m.currency || Math.abs(daysBetween(m.date, t.date)) > 1) return false;
+        const other = P.merchantKey(t.merchant);
+        return !no.has([m.row.id, t.row.id].sort().join('+')) && (!key || !other || key === other || (key.length > 3 && other.includes(key)) || (other.length > 3 && key.includes(other)));
+      });
+      if (!twin) continue;
+      const had = m.row.edits || {}, has = twin.row.edits || {};
+      if (had.category && !has.category) twin.category = m.category;
+      if (had.note && !has.note) twin.note = m.note;
+      if (!twin.merchant) twin.merchant = m.merchant;
+      drop(m, 'Same purchase as the bank text'); done.add(twin);
+      m.parsed.pair = [m.row.id, twin.row.id].sort().join('+');   // to say they're really two
     }
     return items;
   }
@@ -168,6 +185,34 @@
     const [category, amount] = Object.entries(by).sort((a, b) => b[1] - a[1])[0];
     return { spent: spent.reduce((a, t) => a + t.value, 0), left: pot > 0 ? pot - list[list.length - 1].total : null,
       top: { category, amount }, days: list.filter(d => d.allowance !== null).length, inside: list.filter(d => d.allowance !== null && !d.over).length };
+  }
+
+  // A pay period told as a story: the facts behind each slide. Works on one
+  // that's still running too. Null if there is too little to tell.
+  function story(all, settings, start, today) {
+    const end = L.shiftPeriod(start, 1), running = today < end;
+    const mine = items(start, end), spent = mine.filter(t => t.kind === 'expense' && t.value !== null);
+    function items(from, to) { return all.filter(t => t.date >= from && t.date < to); }
+    if (spent.length < 5) return null;
+    const add = (list) => list.reduce((a, t) => a + t.value, 0), fixed = new Set(L.FIXED.map(([id]) => id));
+    const lastDay = running ? today : L.addDays(end, -1), list = days(mine, settings, start, lastDay).filter(d => !d.future);
+    const chosen = spent.filter(t => !fixed.has(t.category)), pool = chosen.length ? chosen : spent, by = {};
+    for (const t of pool) by[t.category] = (by[t.category] || 0) + t.value;
+    const cats = Object.entries(by).map(([category, value]) => ({ category, value, share: value / add(pool) })).sort((a, b) => b.value - a.value);
+    // Compared with the period before, up to the same day if this one is running.
+    const prev = L.shiftPeriod(start, -1), cutoff = running ? L.addDays(prev, daysBetween(start, today) + 1) : start;
+    const earlier = items(prev, cutoff).filter(t => t.kind === 'expense' && t.value !== null);
+    const visits = shops(pool).sort((a, b) => b.count - a.count || b.total - a.total)[0];
+    const pot = L.potFor(mine, settings, start), judged = list.filter(d => d.allowance !== null), since = all.length ? all.reduce((a, t) => t.date < a ? t.date : a, all[0].date) : start;
+    let run = 0, best = 0;
+    for (const d of judged) best = Math.max(best, run = d.over ? 0 : run + 1);
+    const change = earlier.length >= 5 ? cats.concat(Object.keys(sumBy(earlier)).filter(id => !by[id] && !fixed.has(id)).map(category => ({ category, value: 0 })))
+      .map(c => ({ category: c.category, diff: c.value - (sumBy(earlier)[c.category] || 0) })).sort((a, b) => Math.abs(b.diff) - Math.abs(a.diff))[0] : null;
+    function sumBy(rows) { const o = {}; for (const t of rows) o[t.category] = (o[t.category] || 0) + t.value; return o; }
+    return { start, end, running, spent: add(spent), count: spent.length, before: earlier.length >= 5 ? add(earlier) : null, cats,
+      shop: visits && visits.count > 1 ? visits : null, biggest: pool.reduce((a, t) => t.value > a.value ? t : a),
+      days: list.map(d => ({ date: d.date, over: d.over, spent: d.spent, judged: d.allowance !== null })), inside: judged.filter(d => !d.over).length, judged: judged.length, best,
+      none: list.filter(d => d.spent <= 0.005 && d.date >= since).length, change: change && Math.abs(change.diff) >= 20 ? change : null, left: pot > 0 ? pot - list[list.length - 1].total : null };
   }
 
   // Your salary, split into where it goes. The lines always add up to `total`.
@@ -253,5 +298,5 @@
     return { list, last: list.length ? list[0].date : null, total: list.reduce((a, t) => a + t.value, 0) };
   }
 
-  return { progress, settle, charges, daysBetween, days, streak, pace, shops, repeating, tidy, doubles, rises, recap, flow, goalPace, debtLine };
+  return { progress, settle, charges, daysBetween, days, streak, pace, shops, repeating, tidy, doubles, rises, recap, story, flow, goalPace, debtLine };
 });

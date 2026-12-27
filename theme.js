@@ -6,13 +6,14 @@ window.SpendLook = (function () {
   const THEMES = [
     ['lagoon', 'Lagoon'], ['palm', 'Palm'], ['dusk', 'Dusk'],
     ['saffron', 'Saffron'], ['hibiscus', 'Hibiscus'], ['ink', 'Ink'],
+    ['neon', 'Neon arcade'], ['sakura', 'Sakura'],
   ];
   // Background art. 'auto' picks the one that suits the theme.
   const PATTERNS = [
     ['auto', 'Matching'], ['waves', 'Waves'], ['dunes', 'Dunes'], ['skyline', 'Skyline'], ['geometry', 'Stars'],
-    ['topo', 'Contours'], ['blooms', 'Blooms'], ['dots', 'Dots'], ['none', 'Plain'],
+    ['topo', 'Contours'], ['blooms', 'Blooms'], ['neon', 'Neon city'], ['petals', 'Petals'], ['dots', 'Dots'], ['none', 'Plain'],
   ];
-  const MATCHING = { lagoon: 'waves', palm: 'geometry', dusk: 'skyline', saffron: 'dunes', hibiscus: 'blooms', ink: 'topo' };
+  const MATCHING = { lagoon: 'waves', palm: 'geometry', dusk: 'skyline', saffron: 'dunes', hibiscus: 'blooms', ink: 'topo', neon: 'neon', sakura: 'petals' };
   let look = { theme: 'lagoon', mode: 'auto', pattern: 'auto' };
   try { look = Object.assign(look, JSON.parse(localStorage.getItem('spend_look'))); } catch { /* first visit */ }
 

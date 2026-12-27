@@ -12,7 +12,8 @@ window.App = (function () {
   const state = {
     ready: false, rows: [], settings: Object.assign({}, S.DEFAULTS, window.SpendLook.current),
     tab: 'home', period: null, category: null, day: null, query: '', notice: '',
-    fresh: new Set(), shown: null, planTab: 'money', listView: 'list', page: null, trail: [],
+    fresh: new Set(), shown: null, planTab: 'money', listView: 'list', page: null, trail: [], denTab: 'play', find: '',
+    whatif: { price: '', parts: '4', months: '3', cuts: {}, dropped: [] },
   };
 
   // ── DOM ────────────────────────────────────────────────────
@@ -39,6 +40,8 @@ window.App = (function () {
     return n;
   }
   function icon(name) {
+    const pixels = window.SpendPixicons.icon(name);
+    if (pixels) return pixels;
     const shapes = window.SpendIcons[name] || window.SpendIcons.other;
     return svg('svg', { viewBox: '0 0 24 24', class: 'icon', 'aria-hidden': 'true' }, ...shapes.map(([t, a]) => svg(t, a)));
   }
@@ -143,7 +146,7 @@ window.App = (function () {
       ?? P.categorize(t.merchant, state.settings.rules, row.raw_text)).id;
     return t;
   }
-  const transactions = () => window.SpendStats.tidy(state.rows.map(model))
+  const transactions = () => window.SpendStats.tidy(state.rows.map(model), state.settings)
     .sort((a, b) => b.date.localeCompare(a.date) || b.row.received_at.localeCompare(a.row.received_at));
 
   // The newest text your iPhone forwarded by itself.
@@ -212,6 +215,17 @@ window.App = (function () {
     setTimeout(() => box.remove(), 1600);
   }
 
+  // A few pixels that jump from under your finger.
+  function sparks(x, y) {
+    if (calm() || !document.body.animate) return;
+    const tones = ['var(--accent)', 'var(--glow)', '#ffd34d'];
+    for (let i = 0; i < 7; i++) {
+      const n = h('i.spark', { 'aria-hidden': 'true', style: { left: `${x}px`, top: `${y}px`, background: tones[i % 3] } }), a = i / 7 * Math.PI * 2 + Math.random(), far = 22 + Math.random() * 22;
+      layer().append(n);
+      n.animate([{ transform: 'none', opacity: 1 }, { transform: `translate(${Math.cos(a) * far}px, ${Math.sin(a) * far}px) scale(.4)`, opacity: 0 }], { duration: 380, easing: 'steps(7)' }).finished.finally(() => n.remove());
+    }
+  }
+
   function toast(text, action) {
     const box = document.getElementById('toast');
     // Inside an open sheet, or the sheet would cover it.
@@ -268,6 +282,6 @@ window.App = (function () {
   return {
     P, L, S, T: window.SpendStats, state, h, svg, icon, localDate, today, periodOf, shortDate, monthYear, periodName, weekday, dayName, atNoon,
     number, money, whole, wholeUp, amount, amountFrom, optionalAmount, sum, categories, category, badge, transactions, lastText, ago,
-    logo, heading, meter, limitMeter, tooFast, segmented, field, input, moneyInput, toast, sheet, countUp, burst, confetti, calm, MONTHS,
+    logo, heading, meter, limitMeter, tooFast, segmented, field, input, moneyInput, toast, sheet, countUp, burst, confetti, sparks, calm, MONTHS,
   };
 })();

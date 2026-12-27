@@ -9,13 +9,17 @@
   const currencyOk = (c) => /^[A-Z]{3}$/.test(c);
 
   // A grid of category buttons. value() is the current pick.
-  function categoryPicker(initial, onPick) {
+  // Given the ones you use most, it shows just those until you ask for all.
+  function categoryPicker(initial, onPick, most) {
     let value = initial;
-    const box = h('div.cat-grid', { role: 'group', 'aria-label': 'Category' });
-    const mark = () => { for (const b of box.children) b.setAttribute('aria-pressed', String(b.dataset.id === value)); };
+    const box = h(`div.cat-grid${most ? '.compact' : ''}`, { role: 'group', 'aria-label': 'Category' });
+    const mark = () => { for (const b of box.children) b.dataset.id && b.setAttribute('aria-pressed', String(b.dataset.id === value)); if (most) show(); };
+    // Seven at a time, always with the one that's picked.
+    const show = () => { const top = most.includes(value) ? most : [value, ...most].slice(0, 7); for (const b of box.children) if (b.dataset.id) b.classList.toggle('extra', !top.includes(b.dataset.id)); };
     for (const c of categories()) {
       box.append(h('button', { 'data-id': c.id, onclick() { value = c.id; mark(); onPick(); } }, badge(c), h('span', null, c.name)));
     }
+    if (most) box.append(h('button.more-cats', { onclick: () => box.classList.add('all') }, h('span.badge.off', null, icon('plus')), h('span', null, 'All')));
     mark();
     return { box, value: () => value, set(v) { value = v; mark(); } };
   }
@@ -47,11 +51,14 @@
     always.checked = true;
     const alwaysText = h('span');
     const alwaysRow = h('label.check', { id: 'remember-row' }, always, alwaysText);
-    const picker = categoryPicker(startCat, () => { picked = true; update(); });
+    const past = t ? [] : A.transactions().filter(x => x.kind === 'expense' && x.value !== null && T.daysBetween(x.date, today()) <= 120);
+    const often = {};
+    for (const x of past) often[x.category] = (often[x.category] || 0) + 1;
+    const picker = categoryPicker(startCat, () => { picked = true; update(); }, [...new Set([...Object.entries(often).sort((a, b) => b[1] - a[1]).map(([id]) => id), 'dining', 'groceries', 'transport', 'shopping', 'delivery', 'fun', 'other'])].slice(0, 7));
     const changed = () => picked && picker.value() !== (t ? t.category : guess(where.value.trim()));
     const account = t ? t.account : s.defaultAccount;    // what a split purchase's first part comes out of
     let side = was ? was.by : t ? t.account : preset.account || s.defaultAccount;
-    let count = was ? was.parts : 4;
+    let count = was ? was.parts : preset.parts || 4;
     const splitId = was ? was.id : newId();
     // A text about Tabby only shows the first payment, so work out the full price from it.
     const firstOnly = !was && raw && t.amount !== null && /tabby|tamara/i.test(raw);
@@ -61,8 +68,24 @@
       if (firstOnly && LATER[side] && (guessed || typed === t.amount)) { guessed = true; amt.value = String(Math.round(t.amount * count * 100) / 100); }
       else if (guessed && !LATER[side]) { guessed = false; amt.value = String(t.amount); }
     };
+    // Shops you go to a lot: one tap fills in the rest.
+    const visits = new Map();
+    for (const x of past) { const key = P.merchantKey(x.merchant); if (key) visits.set(key, [...(visits.get(key) || []), x]); }
+    const usual = h('div.usual', { id: 'usual', role: 'group', 'aria-label': 'Your usual places' }, [...visits.values()].sort((a, b) => b.length - a.length).slice(0, 8).map(([x, y]) => h('button', { 'data-shop': x.merchant, 'aria-pressed': 'false', onclick(ev) {
+      for (const b of usual.children) b.setAttribute('aria-pressed', String(b === ev.currentTarget));
+      where.value = x.merchant;
+      if (!picked) picker.set(guess(x.merchant) === 'other' ? x.category : guess(x.merchant));
+      if (!amt.value && y && y.amount === x.amount && x.currency === cur.value) amt.value = String(x.amount);   // always the same price
+      update();
+      if (!amt.value) amt.focus();
+    } }, A.logo(x.merchant, badge(category(x.category))), x.merchant.length > 18 ? `${x.merchant.slice(0, 17)}…` : x.merchant)));
+    // Your bank may have told me already.
+    const texted = t ? [] : past.filter(x => x.row.raw_text);
+    const already = h('p.heads-up', { id: 'already', role: 'status' }), alreadyText = h('span.private');
+    already.append(icon('phone'), alreadyText);
     amt.addEventListener('input', () => { guessed = false; update(); });
     date.addEventListener('input', () => update());
+    cur.addEventListener('input', () => update());
     const paidWith = segmented([['debit', 'Debit'], ['card', 'Credit'], ['tabby', 'Tabby'], ['tamara', 'Tamara']], side, (v) => {
       side = v;
       fullPrice();
@@ -90,6 +113,9 @@
       about.textContent = ABOUT[kind] || '';
       splitBox.hidden = !(kind === 'expense' && LATER[side]);
       const total = amountFrom(amt.value, s.currency);
+      const same = kind === 'expense' && total !== null && texted.find(x => x.amount === total && x.currency === cur.value.trim().toUpperCase() && Math.abs(T.daysBetween(x.date, date.value || today())) <= 1);
+      already.hidden = !same;
+      if (same) alreadyText.textContent = `Your bank already sent ${money(same.amount, same.currency)}${same.merchant ? ` at ${same.merchant}` : ''} (${dayName(same.date).toLowerCase()}). If it’s the same purchase, there’s no need to add it.`;
       if (total === null) splitNote.textContent = '';
       else {
         const p = plan(total), days = L.occurrences(Object.assign({ every: 'month' }, p), p.next, '9999-12-31');
@@ -107,17 +133,21 @@
     update();
     const known = T.shops(A.transactions()).slice(0, 40).map(x => h('option', { value: x.name }));
 
-    sheet({
+    const more = h('details.extra-fields', { id: 'more-fields' }, h('summary', null, 'Date and note'), h('div.pair', null, field('Date', date), field('Note', note)));
+    more.open = !!t || !!preset.date;
+    const made = sheet({
       id: 'entry', title: t ? 'Edit' : 'Add',
       body: [
         segmented([['expense', 'Spent'], ['refund', 'Refund'], ['income', 'Received'], t && ['ignored', 'Don’t count']].filter(Boolean), kind, (k) => { kind = k; update(); }, 'Type'),
         about,
-        h('div.big-amount', null, cur, amt),
-        h('div.paid', null, paidWith, splitBox),
+        h('div.big-amount', null, cur, amt), already,
         raw && h('blockquote.private', null, raw),
-        picker.box, alwaysRow,
+        t && t.parsed.pair && h('div.split-box', { id: 'paired' }, h('p', null, 'Your bank texted this one too, so it counts once.'),
+          h('button', { id: 'count-both', async onclick(ev) { const dlg = ev.currentTarget.closest('dialog'); try { await A.save({ dismissed: [...(s.dismissed || []).slice(-200), t.parsed.pair] }); dlg.close(); toast('Both count now'); } catch (e) { toast(e.message); } } }, 'They’re separate. Count both')),
+        !t && !preset.merchant && usual.childElementCount > 0 && usual,
         h('div.where', null, field('Where', where), mark), h('datalist', { id: 'known-shops' }, known),
-        h('div.pair', null, field('Date', date), field('Note', note)),
+        h('div.paid', null, paidWith, splitBox),
+        picker.box, alwaysRow, more,
         !t && h('button.link', { id: 'entry-paste', onclick(ev) { ev.currentTarget.closest('dialog').close(); paste(); } }, icon('paste'), 'Paste a bank text instead'),
       ],
       submit: 'Save',
@@ -126,7 +156,7 @@
         if (!currencyOk(currency)) return 'Currency is a 3-letter code, like AED.';
         let amount = amountFrom(amt.value, currency);
         if (amount === null && kind !== 'ignored') return 'Enter an amount above zero.';
-        if (!date.value) return 'Pick a date.';
+        if (!date.value) { more.open = true; return 'Pick a date.'; }
         const merchant = where.value.trim();
         const key = P.merchantKey(merchant);
         const splitting = kind === 'expense' && LATER[side];
@@ -171,7 +201,8 @@
 
         // The plan first: trying again after a failure replaces it, never doubles it.
         if (remember || debts) await A.save(Object.assign({}, remember && { rules }, debts && { debts }));
-        if (!t) state.fresh.add(await S.add({ source: 'manual', edits, received_at: atNoon(date.value) }));
+        let id = t && t.row.id;
+        if (!t) state.fresh.add(id = await S.add({ source: 'manual', edits, received_at: atNoon(date.value) }));
         else {
           state.fresh.add(t.row.id);
           const patch = { edits };
@@ -181,7 +212,8 @@
         state.period = A.periodOf(date.value);
         await A.refresh();
         if (!t) A.burst();
-        toast(splitting ? `Saved. ${plan(1).count} more payments are in your plan.` : 'Saved');
+        const twin = !t && A.transactions().find(x => x.row.id === id && x.kind === 'ignored');
+        toast(twin ? 'Your bank sent this one too. It counts once.' : splitting ? `Saved. ${plan(1).count} more payments are in your plan.` : 'Saved');
       },
       remove: t && (async () => {
         const line = document.querySelector(`main [data-row="${CSS.escape(t.row.id)}"]`);
@@ -195,6 +227,8 @@
         } }), 0);
       }),
     });
+    if (!t && !preset.amount) amt.focus({ preventScroll: true });   // straight to the number
+    return made;
   }
 
   // ── Paste one or many bank texts ───────────────────────────
@@ -229,43 +263,6 @@
         toast(good.length === 1 ? 'Added' : `Added ${good.length}`);
       },
     });
-  }
-
-  // ── Can I afford it? ───────────────────────────────────────
-  function afford() {
-    const items = A.transactions().filter(t => A.periodOf(t.date) === A.periodOf(today()));
-    const now = L.today(items, state.settings, today());
-    const amt = moneyInput('amount', null, { class: 'big-input', 'aria-label': 'Price' });
-    const answer = h('div.answer.private', { 'aria-live': 'polite' });
-    function think() {
-      const price = amountFrom(amt.value, state.settings.currency);
-      if (price === null) { answer.replaceChildren(h('p.sub', null, 'Type a price to see what it does to the rest of your pay period.')); return; }
-      const after = now.leftInPeriod - price;
-      const perDay = after / now.daysLeft;
-      const usual = now.leftInPeriod / now.daysLeft;
-      const days = now.daysLeft === 1 ? 'today' : `each of the ${now.daysLeft} days to payday`;
-      const [verdict, line, tone] = after < 0
-        ? ['No.', `That's ${A.wholeUp(-after)} more than you have until payday.`, 'bad']
-        : price <= now.leftToday
-          ? ['Yes.', `It fits in today, with ${whole(now.leftToday - price)} to spare.`, 'good']
-          : ['You can, but it costs you.', `It takes ${days} from ${whole(usual)} down to ${whole(perDay)}.`, 'warn'];
-      answer.replaceChildren(h(`p.verdict.${tone}`, null, verdict), h('p', null, line), A.meter(price / Math.max(1, now.leftInPeriod), after < 0),
-        h('p.sub', null, `${Math.round(price / Math.max(1, now.leftInPeriod) * 100)}% of the ${whole(Math.max(0, now.leftInPeriod))} you have left`),
-        price > now.leftToday && price >= 40 && h('button.wide', { id: 'afford-split', onclick(ev) { ev.currentTarget.closest('dialog').close(); entry(null, { amount: price, account: 'tabby' }); } },
-          `Or split in 4: ${money(L.split(price, 4, today(), 21, state.settings.payday).first)} now`));
-    }
-    amt.addEventListener('input', think);
-    think();
-    const box = sheet({
-      id: 'afford', title: 'Can I afford it?', body: [h('div.big-amount', null, h('span.cur', null, state.settings.currency), amt), answer], submit: 'I bought it',
-      onSubmit() {
-        const price = amountFrom(amt.value, state.settings.currency);
-        if (price === null) return 'Type a price first.';
-        setTimeout(() => entry(null, { amount: price }), 0);
-      },
-    });
-    amt.focus();
-    return box;
   }
 
   // ── Salary and bills ───────────────────────────────────────
@@ -614,7 +611,7 @@
   }
 
   // ── Make it yours ──────────────────────────────────────────
-  const CARDS = { watch: 'Watch list', limits: 'Limits', upcoming: 'Coming up', pace: 'Streak and pace', money: 'Your money', goals: 'Savings goals', recent: 'Latest activity' };
+  const CARDS = { recent: 'Latest purchases', money: 'Balances', upcoming: 'Coming up', watch: 'Watch list', limits: 'Limits', quest: 'Weekly quest', days: 'Day by day', pace: 'Streak and pace', goals: 'Savings goals' };
   function homeLayout() {
     let on = A.homeCards().filter(id => CARDS[id]);
     const list = h('ul.rows');
@@ -631,7 +628,7 @@
       }));
     }
     draw();
-    sheet({ id: 'layout', title: 'Your home screen', body: [h('p.sub', null, 'Your daily number always stays on top.'), list], submit: 'Save', onSubmit: () => A.save({ home: on, homeV: 2 }) });
+    sheet({ id: 'layout', title: 'Your home screen', body: [h('p.sub', null, 'Your daily number always stays on top.'), list], submit: 'Save', onSubmit: () => A.save({ home: on, homeV: 3 }) });
   }
 
   function watchList() {
@@ -780,6 +777,14 @@
       h('p', null, 'Unlock your iPhone and make a small purchase, or ask a friend to text you:'),
       h('blockquote', null, `Purchase of ${word} 1.00 at Test Shop`),
       h('p.sub', null, 'If iOS asks whether the automation may connect, allow it. Then come back here: the box at the top turns green when it arrives. Delete the test purchase afterwards.'),
+      h('details.trouble', { id: 'trouble' }, h('summary', null, 'Nothing arriving?'), h('ul', null, [
+        ['Run it by hand. ', 'In Shortcuts, open the automation and press play. If it shows an error, the link or key is the problem.'],
+        ['Check the two field names. ', 'They must be exactly p_token and p_body, all lower case.'],
+        ['Method and body. ', 'Method is POST and Request Body is JSON.'],
+        ['It asks every time? ', 'Open the automation and choose Run Immediately.'],
+        ['Made a new key? ', 'The old one stops working at once. Paste the new one into the automation.'],
+        [`No ${word} in the text? `, 'Use a word that is always in your bank’s texts, such as Purchase or your card’s last four digits.'],
+      ].map(([a, c]) => h('li', null, b(a), c)))),
     ] });
     const look = async () => {
       if (document.hidden) return;
@@ -816,5 +821,5 @@
     box.form.querySelector('[type=submit]').classList.add('destroy');
   }
 
-  A.sheets = { reset, entry, paste, afford, income, readIncome, item, limit, homeLayout, watchList, ownCategory, account, shortcut, categoryPicker, money: balancesSheet, moneyForm, planRows, subRows };
+  A.sheets = { reset, entry, paste, income, readIncome, item, limit, homeLayout, watchList, ownCategory, account, shortcut, categoryPicker, money: balancesSheet, moneyForm, planRows, subRows };
 })(window.App);

@@ -1,0 +1,423 @@
+// ═══════════════════════════════════════════════════════════════
+// Everything you type into: entries, pasted texts, plan items, choices.
+// ═══════════════════════════════════════════════════════════════
+(function (A) {
+  'use strict';
+  const { P, L, S, T, state, h, icon, today, dayName, atNoon, money, whole, amountFrom, optionalAmount, category, categories, badge,
+    field, input, moneyInput, segmented, sheet, toast } = A;
+  const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(16).padStart(2, '0')).join('');
+  const currencyOk = (c) => /^[A-Z]{3}$/.test(c);
+
+  // A grid of category buttons. value() is the current pick.
+  function categoryPicker(initial, onPick) {
+    let value = initial;
+    const box = h('div.cat-grid', { role: 'group', 'aria-label': 'Category' });
+    const mark = () => { for (const b of box.children) b.setAttribute('aria-pressed', String(b.dataset.id === value)); };
+    for (const c of categories()) {
+      box.append(h('button', { 'data-id': c.id, onclick() { value = c.id; mark(); onPick(); } }, badge(c), h('span', null, c.name)));
+    }
+    mark();
+    return { box, value: () => value, set(v) { value = v; mark(); } };
+  }
+
+  // ── Add or edit a transaction ──────────────────────────────
+  function entry(t, preset = {}) {
+    const s = state.settings;
+    const raw = t && t.row.raw_text;
+    let kind = t && t.kind !== 'review' ? t.kind : 'expense';
+    let picked = false;
+    const guess = (m) => P.categorize(m, s.rules, raw);
+    const startCat = t ? t.category : guess(preset.merchant || '');
+
+    const amt = moneyInput('amount', t ? t.amount : preset.amount, { 'aria-label': 'Amount', class: 'big-input' });
+    const cur = input('currency', { value: t ? t.currency : s.currency, maxlength: 3, autocapitalize: 'characters', 'aria-label': 'Currency' });
+    const where = input('merchant', { value: t ? t.merchant : preset.merchant || '', maxlength: 60, placeholder: 'Shop or person', list: 'known-shops' });
+    const date = input('date', { type: 'date', value: t ? t.date : today() });
+    const note = input('note', { value: t ? t.note : '', maxlength: 200, placeholder: 'Optional' });
+    const always = input('remember', { type: 'checkbox' });
+    always.checked = true;
+    const alwaysText = h('span');
+    const alwaysRow = h('label.check', { id: 'remember-row' }, always, alwaysText);
+    const picker = categoryPicker(startCat, () => { picked = true; update(); });
+    const changed = () => picked && picker.value() !== (t ? t.category : guess(where.value.trim()));
+    function update() {
+      alwaysRow.hidden = !(P.merchantKey(where.value) && changed());
+      alwaysText.textContent = `Always use ${category(picker.value()).name} for ${where.value.trim()}`;
+      picker.box.hidden = kind === 'income' || kind === 'ignored';
+    }
+    where.addEventListener('input', () => {
+      if (!picked && !(t && t.row.edits && t.row.edits.category)) picker.set(guess(where.value));
+      update();
+    });
+    update();
+    const known = T.shops(A.transactions()).slice(0, 40).map(x => h('option', { value: x.name }));
+
+    sheet({
+      id: 'entry', title: t ? 'Edit' : 'Add',
+      body: [
+        segmented([['expense', 'Spent'], ['refund', 'Refund'], ['income', 'Money in'], ['ignored', 'Ignore']], kind, (k) => { kind = k; update(); }, 'Type'),
+        h('div.big-amount', null, cur, amt),
+        raw && h('blockquote.private', null, raw),
+        picker.box, alwaysRow,
+        field('Where', where), h('datalist', { id: 'known-shops' }, known),
+        h('div.pair', null, field('Date', date), field('Note', note)),
+      ],
+      submit: 'Save',
+      async onSubmit() {
+        const currency = cur.value.trim().toUpperCase();
+        if (!currencyOk(currency)) return 'Currency is a 3-letter code, like AED.';
+        const amount = amountFrom(amt.value, currency);
+        if (amount === null && kind !== 'ignored') return 'Enter an amount above zero.';
+        if (!date.value) return 'Pick a date.';
+        const merchant = where.value.trim();
+        const key = P.merchantKey(merchant);
+        const cat = picker.value();
+        const remember = !!key && changed() && always.checked;
+        const rules = remember ? Object.assign({}, s.rules, { [key]: cat }) : s.rules;
+
+        // For bank texts keep only what differs from the parser, so parser
+        // improvements still reach the untouched fields.
+        const parsed = t ? t.parsed : {};
+        const edits = Object.assign({}, t ? t.row.edits : {});
+        const keep = (name, value, fallback) => { if (value === fallback || value === null) delete edits[name]; else edits[name] = value; };
+        keep('amount', amount, parsed.amount);
+        keep('currency', currency, parsed.currency);
+        keep('merchant', merchant, parsed.merchant ?? '');
+        keep('kind', kind, parsed.kind ?? 'expense');
+        keep('note', note.value.trim(), '');
+        if (raw) keep('date', date.value, A.localDate(new Date(t.row.received_at)));
+        else delete edits.date;
+        if (remember) delete edits.category;
+        else if (changed()) keep('category', cat, P.categorize(merchant, rules, raw));
+
+        if (remember) await A.save({ rules });
+        if (!t) await S.add({ source: 'manual', edits, received_at: atNoon(date.value) });
+        else {
+          const patch = { edits };
+          if (!raw && date.value !== t.date) patch.received_at = atNoon(date.value);
+          await S.update(t.row.id, patch);
+        }
+        state.period = A.periodOf(date.value);
+        await A.refresh();
+        toast('Saved');
+      },
+      remove: t && (async () => {
+        await S.remove(t.row.id);
+        await A.refresh();
+        setTimeout(() => toast('Deleted', { label: 'Undo', async run() {
+          try { await S.add(t.row); await A.refresh(); } catch (e) { toast(`Could not restore: ${e.message}`); }
+        } }), 0);
+      }),
+    });
+  }
+
+  // ── Paste one or many bank texts ───────────────────────────
+  function paste() {
+    const box = h('textarea', { name: 'text', rows: 5, placeholder: 'Paste one text, or several with an empty line between them.' });
+    const list = h('ul.rows', { id: 'paste-preview' });
+    let found = [];
+    const WHAT = { expense: 'Spent', income: 'Money in', refund: 'Refund', review: 'Needs a look', ignored: 'Not counted' };
+    box.addEventListener('input', () => {
+      found = box.value.split(/\n\s*\n/).map(x => x.trim()).filter(Boolean).slice(0, 100).map(text => {
+        const r = P.parse(text);
+        return { text: text.slice(0, 2000), r, date: input('date', { type: 'date', value: P.dateOf(text, today()) || today(), max: today(), 'aria-label': 'Date' }) };
+      });
+      list.replaceChildren(...found.map(({ r, date }) => h('li.paste-row', null,
+        h('span.row-main', null, h('span.row-title', null, r.merchant || WHAT[r.kind]),
+          h('span.sub', null, [r.merchant && WHAT[r.kind], r.reason].filter(Boolean).join(' · ') || ' ')),
+        r.amount !== null && A.amount(r.amount, { currency: r.currency }), date)));
+    });
+    sheet({
+      id: 'paste', title: 'Paste bank texts', body: [box, list], submit: 'Add',
+      async onSubmit() {
+        const good = found.filter(f => f.r.reason !== 'One-time code' && f.date.value);
+        if (!found.length) return 'Paste a text first.';
+        if (!good.length) return 'That is a one-time code, so it was not saved.';
+        for (const f of good) {
+          await S.add({ source: 'paste', raw_text: f.text, received_at: atNoon(f.date.value) });
+          found = found.filter(x => x !== f);       // a retry after an error won't add it twice
+        }
+        state.period = A.periodOf(good.map(f => f.date.value).sort().pop());
+        await A.refresh();
+        toast(good.length === 1 ? 'Added' : `Added ${good.length}`);
+      },
+    });
+  }
+
+  // ── Can I afford it? ───────────────────────────────────────
+  function afford() {
+    const items = A.transactions().filter(t => A.periodOf(t.date) === A.periodOf(today()));
+    const now = L.today(items, state.settings, today());
+    const amt = moneyInput('amount', null, { class: 'big-input', 'aria-label': 'Price' });
+    const answer = h('div.answer.private', { 'aria-live': 'polite' });
+    function think() {
+      const price = amountFrom(amt.value, state.settings.currency);
+      if (price === null) { answer.replaceChildren(h('p.sub', null, 'Type a price to see what it does to the rest of your pay period.')); return; }
+      const after = now.leftInPeriod - price;
+      const perDay = after / now.daysLeft;
+      const usual = now.leftInPeriod / now.daysLeft;
+      const days = now.daysLeft === 1 ? 'today' : `each of the ${now.daysLeft} days to payday`;
+      const [verdict, line, tone] = after < 0
+        ? ['No.', `That's ${A.wholeUp(-after)} more than you have until payday.`, 'bad']
+        : price <= now.leftToday
+          ? ['Yes.', `It fits in today, with ${whole(now.leftToday - price)} to spare.`, 'good']
+          : ['You can, but it costs you.', `It takes ${days} from ${whole(usual)} down to ${whole(perDay)}.`, 'warn'];
+      answer.replaceChildren(h(`p.verdict.${tone}`, null, verdict), h('p', null, line), A.meter(price / Math.max(1, now.leftInPeriod), after < 0),
+        h('p.sub', null, `${Math.round(price / Math.max(1, now.leftInPeriod) * 100)}% of the ${whole(Math.max(0, now.leftInPeriod))} you have left`));
+    }
+    amt.addEventListener('input', think);
+    think();
+    const box = sheet({
+      id: 'afford', title: 'Can I afford it?', body: [h('div.big-amount', null, h('span.cur', null, state.settings.currency), amt), answer], submit: 'I bought it',
+      onSubmit() {
+        const price = amountFrom(amt.value, state.settings.currency);
+        if (price === null) return 'Type a price first.';
+        setTimeout(() => entry(null, { amount: price }), 0);
+      },
+    });
+    amt.focus();
+    return box;
+  }
+
+  // ── Salary and bills ───────────────────────────────────────
+  function income() {
+    const s = state.settings, f = s.fixed || {};
+    sheet({
+      id: 'income', title: 'Salary & bills',
+      body: [
+        field('Monthly salary', moneyInput('salary', s.salary)),
+        field('Save each month', moneyInput('savings', s.savings), 'On top of your savings goals.'),
+        h('div.pair', null, field('Utilities & phone', moneyInput('bills', f.bills)), field('Money home', moneyInput('family', f.family))),
+        h('div.pair', null, field('Payday', input('payday', { type: 'number', inputmode: 'numeric', min: 1, max: 28, value: String(s.payday) })),
+          field('Currency', input('currency', { maxlength: 3, autocapitalize: 'characters', value: s.currency }))),
+      ],
+      submit: 'Save',
+      async onSubmit(e) {
+        const next = readIncome(e);
+        if (typeof next === 'string') return next;
+        await A.save(next);
+        toast('Saved');
+      },
+    });
+  }
+  function readIncome(e) {
+    const currency = e.currency.value.trim().toUpperCase() || 'AED';
+    const payday = Number(e.payday.value);
+    if (!currencyOk(currency)) return 'Currency is a 3-letter code, like AED.';
+    if (!Number.isInteger(payday) || payday < 1 || payday > 28) return 'Payday is a day from 1 to 28.';
+    const [salary, savings, bills, family] = ['salary', 'savings', 'bills', 'family'].map(n => optionalAmount(e[n].value, currency));
+    if ([salary, savings, bills, family].includes(null)) return 'Amounts must be numbers.';
+    return { currency, payday, salary: salary || null, savings, fixed: { bills, family } };
+  }
+
+  // ── Debts, subscriptions, goals ────────────────────────────
+  const LIST = { debt: 'debts', sub: 'subs', goal: 'goals' };
+  const NOUN = { debt: 'debt or instalment', sub: 'subscription', goal: 'savings goal' };
+  const select = (name, options, value) => {
+    const n = h('select', { name }, options.map(([v, t]) => h('option', { value: v }, t)));
+    if (value) n.value = value;
+    return n;
+  };
+
+  function item(kind, existing, preset = {}) {
+    const s = state.settings;
+    const x = existing || preset;
+    let body, shown = null;
+    if (kind === 'goal') {
+      body = [
+        field('Name', input('name', { value: x.name || '', maxlength: 40, placeholder: 'Trip, emergency fund…' })),
+        field('Target', moneyInput('target', x.target)),
+        h('div.pair', null, field('Already saved', moneyInput('saved', x.saved)), field('Needed by', input('by', { type: 'date', value: x.by || '' }))),
+        existing && field('Put in more now', moneyInput('add', null)),
+      ];
+    } else {
+      let next = x.next || '', count = x.count || '';
+      if (kind === 'debt' && existing) {
+        // Show the schedule from this pay period on, not from the day it was entered.
+        const left = L.occurrences(existing, A.periodOf(today()), '9999-12-31');
+        next = left[0] || next; count = left.length || count;
+      }
+      shown = { next, count: String(count) };
+      const debt = kind === 'debt';
+      body = [
+        field('Name', input('name', { value: x.name || '', maxlength: 40, placeholder: debt ? 'Car loan, Tabby…' : 'Netflix, gym…' })),
+        debt && field('Type', select('type', [['loan', 'Bank loan'], ['bnpl', 'Buy now, pay later'], ['card', 'Card instalment']], x.type)),
+        h('div.pair', null, field(debt ? 'Each payment' : 'Price', moneyInput('amount', x.amount)),
+          field('How often', select('every', [['month', 'Monthly'], debt ? ['2weeks', 'Every 2 weeks'] : ['year', 'Yearly']], x.every))),
+        h('div.pair', null, field(debt ? 'Next payment' : 'A renewal date', input('next', { type: 'date', value: next })),
+          debt && field('Payments left', input('count', { type: 'number', inputmode: 'numeric', min: 1, max: 480, value: String(count) }))),
+        debt && h('p.sub', null, "Count the payment on that date. If this pay period's payment already left your account, enter its date so it stays set aside."),
+        debt && h('p.sub', null, "For a card instalment, set the original purchase to Ignore if it's in your activity, so it isn't counted twice."),
+        field('Word in the bank text', input('match', { value: x.match || '', maxlength: 40, placeholder: 'Uses the name if empty' })),
+      ];
+    }
+    sheet({
+      id: 'item', title: `${existing ? 'Edit' : 'Add'} ${NOUN[kind]}`, body, submit: 'Save',
+      async onSubmit(e) {
+        const name = e.namedItem('name').value.trim();
+        if (!name) return 'Give it a name.';
+        const value = Object.assign({ id: newId() }, existing, { name });
+        if (kind === 'goal') {
+          const target = amountFrom(e.target.value, s.currency);
+          const saved = optionalAmount(e.saved.value, s.currency);
+          const add = existing ? optionalAmount(e.add.value, s.currency) : 0;
+          if (target === null) return 'Enter a target above zero.';
+          if (saved === null || add === null) return 'Amounts must be numbers.';
+          if (!e.by.value || (!existing && e.by.value < today())) return 'Pick a date in the future.';
+          Object.assign(value, { target, saved, by: e.by.value, deposits: [...(value.deposits || [])] });
+          if (add) value.deposits.push({ date: today(), amount: add });
+        } else {
+          const amount = amountFrom(e.amount.value, s.currency);
+          if (amount === null) return 'Enter an amount above zero.';
+          if (!e.next.value) return 'Pick a date.';
+          Object.assign(value, { amount, every: e.every.value, match: e.match.value.trim() });
+          if (kind === 'debt') {
+            value.type = e.type.value;
+            const count = Number(e.count.value);
+            if (!Number.isInteger(count) || count < 1 || count > 480) return 'Payments left is a whole number, 1 to 480.';
+            // Keep the original schedule, and its history, unless you changed it.
+            if (!existing || e.next.value !== shown.next || e.count.value !== shown.count) Object.assign(value, { next: e.next.value, count });
+          } else value.next = e.next.value;
+        }
+        if (!existing && kind !== 'debt') value.since = A.periodOf(today());
+        const list = state.settings[LIST[kind]] || [];
+        await A.save({ [LIST[kind]]: existing ? list.map(y => y.id === existing.id ? value : y) : [...list, value] });
+        toast('Saved');
+      },
+      remove: existing && (async () => {
+        const before = state.settings[LIST[kind]];
+        await A.save({ [LIST[kind]]: before.filter(y => y.id !== existing.id) });
+        setTimeout(() => toast('Deleted', { label: 'Undo', run: () => A.save({ [LIST[kind]]: before }).catch(e => toast(e.message)) }), 0);
+      }),
+    });
+  }
+
+  // ── Category limits ────────────────────────────────────────
+  function limit(id) {
+    const s = state.settings;
+    const taken = s.limits || {};
+    const picker = categoryPicker(id || categories().find(c => !taken[c.id]).id, () => {});
+    sheet({
+      id: 'limit', title: id ? `${category(id).name} limit` : 'Add a limit',
+      body: [!id && picker.box, field('Most to spend each pay period', moneyInput('amount', id && taken[id]))], submit: 'Save',
+      async onSubmit(e) {
+        const amount = amountFrom(e.amount.value, s.currency);
+        if (amount === null) return 'Enter an amount above zero.';
+        await A.save({ limits: Object.assign({}, taken, { [id || picker.value()]: amount }) });
+        toast('Saved');
+      },
+      remove: id && (() => { const rest = Object.assign({}, taken); delete rest[id]; return A.save({ limits: rest }); }),
+    });
+  }
+
+  // ── Make it yours ──────────────────────────────────────────
+  const CARDS = { watch: 'Watch list', pace: 'Streak and pace', upcoming: 'Coming up', limits: 'Limits', goals: 'Savings goals', recent: 'Latest activity' };
+  function homeLayout() {
+    let on = state.settings.home.filter(id => CARDS[id]);
+    const list = h('ul.rows');
+    function draw() {
+      const all = [...on, ...Object.keys(CARDS).filter(id => !on.includes(id))];
+      list.replaceChildren(...all.map(id => {
+        const i = on.indexOf(id);
+        const box = input('card', { type: 'checkbox', onchange() { on = i >= 0 ? on.filter(x => x !== id) : [...on, id]; draw(); } });
+        box.checked = i >= 0;
+        const move = (by) => { [on[i], on[i + by]] = [on[i + by], on[i]]; draw(); };
+        return h('li.layout-row', { 'data-id': id }, h('label.check', null, box, h('span', null, CARDS[id])),
+          i >= 0 && h('button.round', { 'aria-label': `Move ${CARDS[id]} up`, disabled: i === 0, onclick: () => move(-1) }, icon('up')),
+          i >= 0 && h('button.round', { 'aria-label': `Move ${CARDS[id]} down`, disabled: i === on.length - 1, onclick: () => move(1) }, icon('down')));
+      }));
+    }
+    draw();
+    sheet({ id: 'layout', title: 'Your home screen', body: [h('p.sub', null, 'Your daily number always stays on top.'), list], submit: 'Save', onSubmit: () => A.save({ home: on }) });
+  }
+
+  function watchList() {
+    const chosen = new Set(state.settings.watch);
+    const box = h('div.cat-grid', { role: 'group', 'aria-label': 'Categories to watch' }, categories().map(c => h('button', {
+      'data-id': c.id, 'aria-pressed': String(chosen.has(c.id)),
+      onclick(ev) { if (!chosen.delete(c.id)) chosen.add(c.id); ev.currentTarget.setAttribute('aria-pressed', String(chosen.has(c.id))); },
+    }, badge(c), h('span', null, c.name))));
+    sheet({ id: 'watch-list', title: 'Watch list', body: [h('p.sub', null, 'Each gets a tile on your home screen, compared with last pay period.'), box], submit: 'Save',
+      onSubmit: () => A.save({ watch: categories().map(c => c.id).filter(id => chosen.has(id)) }) });
+  }
+
+  const ICONS = ['paw', 'baby', 'gift', 'study', 'gym', 'game', 'clothes', 'beauty', 'book', 'music', 'camera', 'repair', 'flower', 'coffee', 'fuel', 'tag'];
+  function ownCategory(existing) {
+    let pick = existing ? existing.icon : ICONS[0];
+    const box = h('div.icon-grid', { role: 'group', 'aria-label': 'Icon' }, ICONS.map(i => h('button', {
+      'aria-label': i, 'aria-pressed': String(i === pick),
+      onclick(ev) { pick = i; for (const b of box.children) b.setAttribute('aria-pressed', String(b === ev.currentTarget)); },
+    }, icon(i))));
+    sheet({
+      id: 'own-category', title: existing ? 'Edit category' : 'New category',
+      body: [field('Name', input('name', { value: existing ? existing.name : '', maxlength: 24, placeholder: 'Pets, gifts, Mum…' })), box], submit: 'Save',
+      async onSubmit(e) {
+        const name = e.namedItem('name').value.trim();
+        if (!name) return 'Give it a name.';
+        const cats = state.settings.cats || [];
+        const value = { id: existing ? existing.id : `own-${newId()}`, name, icon: pick, hue: existing ? existing.hue : (cats.length * 67 + 350) % 360 };
+        await A.save({ cats: existing ? cats.map(c => c.id === existing.id ? value : c) : [...cats, value] });
+      },
+      // Its transactions fall back to Other; watch list and limits forget it.
+      remove: existing && (() => {
+        const s = state.settings, limits = Object.assign({}, s.limits);
+        delete limits[existing.id];
+        return A.save({ cats: s.cats.filter(c => c.id !== existing.id), watch: s.watch.filter(id => id !== existing.id), limits });
+      }),
+    });
+  }
+
+  // ── Account and Shortcut ───────────────────────────────────
+  function account(creating) {
+    sheet({
+      id: 'account', title: creating ? 'Create account' : 'Sign in',
+      body: [
+        field('Email', input('email', { type: 'email', autocomplete: 'username' })),
+        field('Password', input('password', { type: 'password', autocomplete: creating ? 'new-password' : 'current-password' }), creating && 'At least 6 characters.'),
+        h('button.link', { onclick(ev) { ev.currentTarget.closest('dialog').close(); account(!creating); } }, creating ? 'I already have an account' : 'Create an account instead'),
+      ],
+      submit: creating ? 'Create account' : 'Sign in',
+      async onSubmit(e) {
+        const email = e.email.value.trim();
+        if (!email || !e.password.value) return 'Enter your email and password.';
+        if (!creating) { await S.signIn(email, e.password.value); return; }
+        const data = await S.signUp(email, e.password.value);
+        if (!data.session) return 'Check your email to confirm, then sign in.';
+      },
+    });
+  }
+
+  function shortcut() {
+    const err = h('p.err', { role: 'alert' });
+    const keys = h('div', { id: 'key-box' });
+    const copy = (label, value) => h('div.copy', null, h('span', null, label), h('code', null, value), h('button.chip', { async onclick() {
+      try { await navigator.clipboard.writeText(value); toast('Copied'); } catch { toast('Copy failed. Press and hold the text.'); }
+    } }, 'Copy'));
+    const make = h('button.primary', { id: 'new-key', async onclick() {
+      if (!confirm('Create a new key? A Shortcut using an older key stops working.')) return;
+      try {
+        const token = await S.newKey();
+        err.textContent = '';
+        keys.replaceChildren(h('p.sub', null, 'Copy these now. The key is shown only once.'),
+          copy('URL', S.endpoint), copy('apikey', S.apiKey), copy('p_token', token),
+          h('button', { id: 'test-key', async onclick() {
+            try { await S.testKey(token); err.textContent = ''; toast('Connection works'); } catch (e) { err.textContent = e.message; }
+          } }, 'Check connection'));
+      } catch (e) { err.textContent = e.message; }
+    } }, icon('key'), 'Create Shortcut key');
+    const b = (t) => h('b', null, t);
+    sheet({ id: 'shortcut', title: 'Automatic bank texts', body: [
+      h('p', null, 'An automation on your iPhone forwards each bank text here. The key can only add texts, never read them.'),
+      make, keys, err,
+      h('ol.steps', null,
+        h('li', null, 'Open Shortcuts, then ', b('Automation'), ', ', b('+'), ', ', b('Message'), '.'),
+        h('li', null, 'Set ', b('Message Contains'), ' to a phrase every bank text has, or pick the bank as ', b('Sender'), ' if it is a contact.'),
+        h('li', null, 'Choose ', b('Run Immediately'), ', then ', b('New Blank Automation'), '.'),
+        h('li', null, 'Add ', b('Get Contents of URL'), ' and paste the URL.'),
+        h('li', null, 'Set Method to ', b('POST'), ' and add a header named ', b('apikey'), '.'),
+        h('li', null, 'Set Request Body to ', b('JSON'), ' with two text fields: ', b('p_token'), ', and ', b('p_body'), ' set to the ', b('Shortcut Input'), ' variable.')),
+    ] });
+  }
+
+  A.sheets = { entry, paste, afford, income, readIncome, item, limit, homeLayout, watchList, ownCategory, account, shortcut, categoryPicker };
+})(window.App);

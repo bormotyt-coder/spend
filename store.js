@@ -57,7 +57,20 @@
     check(await sb.from('spend_entries').delete().eq('id', id));
   }
 
-  const DEFAULTS = { currency: 'AED', payday: 20, salary: null, savings: null, fixed: {}, rules: {}, debts: [], subs: [], goals: [] };
+  const DEFAULTS = {
+    currency: 'AED', payday: 20, salary: null, savings: null, fixed: {}, rules: {}, debts: [], subs: [], goals: [],
+    // How you like the app
+    name: '', theme: 'lagoon', mode: 'auto', tone: 'blunt', watch: ['delivery', 'fun'], limits: {}, cats: [], notSubs: [],
+    home: ['watch', 'pace', 'upcoming', 'limits', 'goals', 'recent'],
+  };
+
+  // Last seen account data, so the app opens instantly and works offline.
+  const L_CACHE = 'spend_cache';
+  const cached = () => { const c = read(L_CACHE, null); return c && user && c.user === user.id ? c : null; };
+  function remember(rows, settings) {
+    if (!user) return;
+    try { write(L_CACHE, { user: user.id, rows, settings }); } catch { localStorage.removeItem(L_CACHE); }
+  }
 
   async function saved() {
     if (!user) return read(L_SETTINGS, {});
@@ -88,7 +101,7 @@
       };
       await saveSettings(Object.assign({}, local, cloud, {
         rules: Object.assign({}, local.rules, cloud.rules),
-        debts: both('debts'), subs: both('subs'), goals: both('goals'),
+        debts: both('debts'), subs: both('subs'), goals: both('goals'), cats: both('cats'),
       }));
       localStorage.removeItem(L_SETTINGS);
     }
@@ -124,10 +137,10 @@
   }
 
   window.SpendStore = {
-    init, list, add, update, remove, getSettings, saveSettings, uploadLocal, newKey, testKey,
+    init, cached, remember, DEFAULTS, list, add, update, remove, getSettings, saveSettings, uploadLocal, newKey, testKey,
     signIn: async (email, password) => check(await sb.auth.signInWithPassword({ email, password })),
     signUp: async (email, password) => check(await sb.auth.signUp({ email, password })),
-    signOut: async () => { await sb.auth.signOut({ scope: 'local' }); },
+    signOut: async () => { localStorage.removeItem(L_CACHE); await sb.auth.signOut({ scope: 'local' }); },
     get user() { return user; },
     get cloudAvailable() { return !!sb; },
     configured,

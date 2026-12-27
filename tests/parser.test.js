@@ -127,6 +127,16 @@ test('a utility named without "at" or "to" is still a bill', () => {
   assert.strictEqual(P.categorize(P.parse(text).merchant, {}, text), 'bills');
 });
 
+test('dates written in a text, day first', () => {
+  const on = (t) => P.dateOf(t, '2027-01-10');
+  assert.strictEqual(on('spent on 05/01/2027 at Shop'), '2027-01-05');
+  assert.strictEqual(on('on 23-DEC-26 14:02'), '2026-12-23');
+  assert.strictEqual(on('2026-12-21 09:00'), '2026-12-21');
+  assert.strictEqual(on('on 12/31/2026'), null);
+  assert.strictEqual(on('valid until 05/02/2027'), null);
+  assert.strictEqual(on('AED 20.50 at Shop'), null);
+});
+
 test('categories: keywords, then learned rules win', () => {
   assert.strictEqual(P.categorize('CARREFOUR MALL', {}), 'groceries');
   assert.strictEqual(P.categorize('Uber Eats', {}), 'delivery');

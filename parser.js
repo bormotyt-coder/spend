@@ -186,5 +186,22 @@
     return 'other';
   }
 
-  return { parse, categorize, merchantKey, toNumber, CATEGORIES };
+  // The date written in a text, for pasting older ones. Day first, as banks here
+  // write it. Null unless it is a real date within two years before `today`.
+  function dateOf(text, today) {
+    const t = String(text || '');
+    const names = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+    let y, m, d, x;
+    if ((x = /\b(20\d\d)-(\d\d)-(\d\d)\b/.exec(t))) [y, m, d] = [x[1], x[2], x[3]];
+    else if ((x = /\b(\d{1,2})[\s-]?(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[\s,-]*(20\d\d|\d\d)\b/i.exec(t))) [d, m, y] = [x[1], names.indexOf(x[2].toLowerCase()) + 1, x[3]];
+    else if ((x = /\b(\d{1,2})[\/.-](\d{1,2})[\/.-](20\d\d|\d\d)\b/.exec(t))) [d, m, y] = [x[1], x[2], x[3]];
+    else return null;
+    const year = Number(y) < 100 ? 2000 + Number(y) : Number(y);
+    const date = new Date(Date.UTC(year, Number(m) - 1, Number(d)));
+    if (date.getUTCMonth() !== Number(m) - 1 || date.getUTCDate() !== Number(d)) return null;
+    const iso = date.toISOString().slice(0, 10);
+    return iso <= today && year >= Number(today.slice(0, 4)) - 2 ? iso : null;
+  }
+
+  return { parse, categorize, merchantKey, toNumber, dateOf, CATEGORIES };
 });

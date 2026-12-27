@@ -1,8 +1,9 @@
 // Keeps a copy of the app itself so it opens offline. Always prefers the
 // network, so updates arrive straight away. Your data is never cached here.
-const CACHE = 'spend-shell-1';
+const CACHE = 'spend-shell-2';
 self.addEventListener('install', () => self.skipWaiting());
-self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
+self.addEventListener('activate', (e) => e.waitUntil(
+  caches.keys().then((names) => Promise.all(names.filter((n) => n !== CACHE).map((n) => caches.delete(n)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   const ours = url.origin === self.location.origin || url.hostname === 'cdn.jsdelivr.net';

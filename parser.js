@@ -120,8 +120,10 @@
 
   function parse(text) {
     const t = String(text || '').trim();
+    const account = /\bcredit\s*card\b|\bcr\.?\s*card\b/i.test(t) ? 'card'
+      : /\bdebit\s*card\b|\baccount\b|\ba\/c\b|\bacct\b/i.test(t) ? 'debit' : '';
     const result = (kind, extra) => Object.assign(
-      { kind, amount: null, currency: null, merchant: '', reason: '' }, extra);
+      { kind, amount: null, currency: null, merchant: '', reason: '', account }, extra);
 
     if (!t) return result('ignored', { reason: 'Empty message' });
     if (OTP_RE.test(t)) return result('ignored', { reason: 'One-time code' });
@@ -129,7 +131,7 @@
 
     const found = findAmount(t);
     if (!REFUND_RE.test(t) && CARD_BILL.some(re => re.test(t))) {
-      return result('ignored', Object.assign({ reason: 'Card bill payment' }, found));
+      return result('ignored', Object.assign({ reason: 'Card bill payment', account: 'cardpay' }, found));
     }
     const notSpending = NOT_SPENDING.find(([, re]) => re.test(t));
     if (notSpending) return result('ignored', Object.assign({ reason: notSpending[0] }, found));
@@ -149,11 +151,13 @@
     ['groceries', 'Groceries'], ['transport', 'Transport'], ['shopping', 'Shopping'],
     ['travel', 'Travel'], ['health', 'Health'], ['home', 'Home & rent'],
     ['loans', 'Debts & instalments'], ['bills', 'Utilities & phone'], ['subs', 'Subscriptions & gym'],
-    ['family', 'Money home'], ['cash', 'Cash'], ['transfer', 'Transfers'], ['other', 'Other'],
+    ['family', 'Money home'], ['cash', 'Cash'], ['transfer', 'Transfers'], ['fees', 'Bank fees & interest'],
+    ['other', 'Other'],
   ];
 
   // First match wins, so the narrower names come first ("Careem Food" before "Careem").
   const KEYWORDS = [
+    ['fees', /\b(annual|late(\s+payment)?|over\s?limit|finance|service|processing|fx|foreign\s+(transaction|currency)|maintenance|min(imum)?\s+balance|atm|bank)\s+(fee|charge)s?\b|\binterest\s+(charged?|debit)\b|\bvat\s+on\b.{0,20}\b(fee|charge)/i],
     ['cash', /\b(atm|cash\s+withdrawal)\b|снятие/i],
     ['delivery', /talabat|deliveroo|uber\s?\*?\s?eats|careem\s?\*?\s?food|noon\s?\*?\s?food|zomato|doordash|wolt|swiggy|eat\s?easy/i],
     ['loans', /\b(loan|emi|mortgage|install?ments?|tabby|tamara|postpay|spotii)\b/i],
@@ -181,7 +185,7 @@
     if (!merchant && text) {
       // Utilities are often named without "at"/"to": "debited for DEWA".
       if (/\b(dewa|sewa|addc|etisalat|empower)\b/i.test(text)) return 'bills';
-      for (const [id, re] of KEYWORDS) if ((id === 'cash' || id === 'loans' || id === 'transfer') && re.test(text)) return id;
+      for (const [id, re] of KEYWORDS) if ((id === 'cash' || id === 'loans' || id === 'transfer' || id === 'fees') && re.test(text)) return id;
     }
     return 'other';
   }

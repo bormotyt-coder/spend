@@ -40,7 +40,14 @@
     const alwaysRow = h('label.check', { id: 'remember-row' }, always, alwaysText);
     const picker = categoryPicker(startCat, () => { picked = true; update(); });
     const changed = () => picked && picker.value() !== (t ? t.category : guess(where.value.trim()));
+    let side = t ? t.account : preset.account || s.defaultAccount;
+    const paidWith = segmented([['debit', 'Debit account'], ['card', 'Credit card']], side, (v) => { side = v; }, 'Paid with');
+    const mark = h('span.mark');
+    let marked;
     function update() {
+      const found = window.SpendBrands.find(where.value);
+      if (found !== marked) { marked = found; mark.replaceChildren(found ? A.logo(where.value) : ''); }
+      paidWith.hidden = kind === 'income' || kind === 'ignored';
       alwaysRow.hidden = !(P.merchantKey(where.value) && changed());
       alwaysText.textContent = `Always use ${category(picker.value()).name} for ${where.value.trim()}`;
       picker.box.hidden = kind === 'income' || kind === 'ignored';
@@ -59,7 +66,8 @@
         h('div.big-amount', null, cur, amt),
         raw && h('blockquote.private', null, raw),
         picker.box, alwaysRow,
-        field('Where', where), h('datalist', { id: 'known-shops' }, known),
+        h('div.where', null, field('Where', where), mark), h('datalist', { id: 'known-shops' }, known),
+        paidWith,
         h('div.pair', null, field('Date', date), field('Note', note)),
       ],
       submit: 'Save',
@@ -85,23 +93,29 @@
         keep('merchant', merchant, parsed.merchant ?? '');
         keep('kind', kind, parsed.kind ?? 'expense');
         keep('note', note.value.trim(), '');
+        if (side === (parsed.account || (raw ? s.defaultAccount : null))) delete edits.account;
+        else if (parsed.account !== 'cardpay') edits.account = side;
         if (raw) keep('date', date.value, A.localDate(new Date(t.row.received_at)));
         else delete edits.date;
         if (remember) delete edits.category;
         else if (changed()) keep('category', cat, P.categorize(merchant, rules, raw));
 
         if (remember) await A.save({ rules });
-        if (!t) await S.add({ source: 'manual', edits, received_at: atNoon(date.value) });
+        if (!t) state.fresh.add(await S.add({ source: 'manual', edits, received_at: atNoon(date.value) }));
         else {
+          state.fresh.add(t.row.id);
           const patch = { edits };
           if (!raw && date.value !== t.date) patch.received_at = atNoon(date.value);
           await S.update(t.row.id, patch);
         }
         state.period = A.periodOf(date.value);
         await A.refresh();
+        if (!t) A.burst();
         toast('Saved');
       },
       remove: t && (async () => {
+        const line = document.querySelector(`main [data-row="${CSS.escape(t.row.id)}"]`);
+        if (line && !A.calm()) { line.classList.add('leaving'); await new Promise(done => setTimeout(done, 240)); }
         await S.remove(t.row.id);
         await A.refresh();
         setTimeout(() => toast('Deleted', { label: 'Undo', async run() {
@@ -134,11 +148,12 @@
         if (!found.length) return 'Paste a text first.';
         if (!good.length) return 'That is a one-time code, so it was not saved.';
         for (const f of good) {
-          await S.add({ source: 'paste', raw_text: f.text, received_at: atNoon(f.date.value) });
+          state.fresh.add(await S.add({ source: 'paste', raw_text: f.text, received_at: atNoon(f.date.value) }));
           found = found.filter(x => x !== f);       // a retry after an error won't add it twice
         }
         state.period = A.periodOf(good.map(f => f.date.value).sort().pop());
         await A.refresh();
+        A.burst();
         toast(good.length === 1 ? 'Added' : `Added ${good.length}`);
       },
     });
@@ -282,6 +297,7 @@
         if (!existing && kind !== 'debt') value.since = A.periodOf(today());
         const list = state.settings[LIST[kind]] || [];
         await A.save({ [LIST[kind]]: existing ? list.map(y => y.id === existing.id ? value : y) : [...list, value] });
+        if (!existing) A.burst(kind === 'goal' ? 'target' : 'check');
         toast('Saved');
       },
       remove: existing && (async () => {
@@ -310,10 +326,143 @@
     });
   }
 
+  // ── What's in your accounts ────────────────────────────────
+  // Used by setup and by the "Your money" sheet.
+  function moneyForm() {
+    const s = state.settings, start = A.periodOf(today());
+    const live = L.balances(A.transactions(), s);
+    const bill = (s.debts || []).find(d => d.id === 'card-bill');
+    const check = s.calib && s.calib.period === start ? s.calib : null;
+    const balance = (name, v) => input(name, { inputmode: 'decimal', placeholder: 'Skip', value: v ? String(Math.round(v.value * 100) / 100) : '' });
+    const done = (name, label, on) => {
+      const box = input(name, { type: 'checkbox' });
+      box.checked = !!on;
+      return h('label.check', null, box, h('span', null, label));
+    };
+    const fixed = s.fixed || {};
+    const paid = [
+      s.savings && done('savingsMoved', 'This month’s savings are moved out', check && check.savingsMoved),
+      fixed.bills && done('billsPaid', 'Utilities and phone are paid', check && check.billsPaid),
+      fixed.family && done('familySent', 'Money home is sent', check && check.familySent),
+    ].filter(Boolean);
+    let other = s.defaultAccount;
+
+    const nodes = [
+      field('In your debit account now', balance('debit', live.debit), 'Your daily number won’t promise more than this can cover.'),
+      h('div.pair', null, field('Owed on credit card', balance('owed', live.card)),
+        field('Card payment due', input('due', { type: 'date', min: today(), value: bill && bill.next >= today() ? bill.next : '' }))),
+      h('p.sub', null, 'Leave out instalments you list separately, so they aren’t counted twice.'),
+      paid.length > 0 && h('fieldset.ticks', null, h('legend', null, 'Since payday'), paid),
+      h('div.field', null, h('span', null, 'If a text doesn’t say which card, count it as'),
+        segmented([['debit', 'Debit account'], ['card', 'Credit card']], other, (v) => { other = v; }, 'Default account')),
+    ];
+    // Returns the settings to save, or a sentence saying what's wrong.
+    function read(e) {
+      const value = (name) => {
+        const raw = e.namedItem(name).value.trim().replace(/^−/, '-');
+        if (!raw) return null;
+        const n = optionalAmount(raw.replace(/^-/, ''), s.currency);
+        return n === null ? NaN : raw.startsWith('-') ? -n : n;
+      };
+      const debit = value('debit'), owed = value('owed'), due = e.namedItem('due').value;
+      if (Number.isNaN(debit) || Number.isNaN(owed)) return 'Balances must be numbers.';
+      if (owed > 0 && !due) return 'When is the card payment due?';
+      if (due && due < today()) return 'The card due date should be today or later.';
+      const at = new Date().toISOString(), date = today();
+      const ticked = (name) => !!(e.namedItem(name) && e.namedItem(name).checked);
+      // `since`: when balances were first given, so later updates know which
+      // card purchases have already come out of a pay period's money.
+      const accounts = { since: (s.accounts || {}).since || date };
+      if (debit !== null) accounts.debit = { balance: debit, at, date };
+      if (owed !== null) accounts.card = { balance: owed, at, date };
+      const debts = (s.debts || []).filter(d => d.id !== 'card-bill');
+      if (owed > 0) debts.push({ id: 'card-bill', type: 'cardbill', name: 'Credit card bill', amount: owed, every: 'month', next: due, count: 1, match: '' });
+      return {
+        accounts, debts, defaultAccount: other,
+        calib: debit === null ? null : { period: start, at, date, balance: debit, savingsMoved: ticked('savingsMoved'), billsPaid: ticked('billsPaid'), familySent: ticked('familySent') },
+      };
+    }
+    return { nodes, read };
+  }
+
+  function balancesSheet() {
+    const form = moneyForm();
+    sheet({ id: 'money', title: 'Your money', body: form.nodes, submit: 'Save', async onSubmit(e) {
+      const changes = form.read(e);
+      if (typeof changes === 'string') return changes;
+      // Keep plans added since this sheet opened.
+      await A.save(changes);
+      A.burst();
+      toast('Balances saved');
+    } });
+  }
+
+  // ── Several instalments at once (setup) ────────────────────
+  // kind: 'card' (card instalments) or 'bnpl' (Tabby, Tamara…).
+  function planRows(kind) {
+    const s = state.settings;
+    const box = h('div.repeat');
+    const rows = [];
+    const bill = (s.debts || []).find(d => d.id === 'card-bill');
+    function add(x) {
+      let next = x ? x.next : (kind === 'card' && bill ? bill.next : ''), count = x ? x.count : '';
+      if (x) {
+        const left = L.occurrences(x, A.periodOf(today()), '9999-12-31');
+        next = left[0] || next; count = left.length || count;
+      }
+      const who = x && /tamara/i.test(`${x.match} ${x.name}`) ? 'tamara' : x && !/tabby/i.test(`${x.match} ${x.name}`) ? 'other' : 'tabby';
+      const inputs = {
+        provider: kind === 'bnpl' ? select('provider', [['tabby', 'Tabby'], ['tamara', 'Tamara'], ['other', 'Other']], who) : null,
+        name: input('name', { value: x ? x.name : '', maxlength: 40, placeholder: kind === 'card' ? 'Laptop, phone…' : 'Shoes, TV…' }),
+        amount: moneyInput('amount', x && x.amount),
+        count: input('count', { type: 'number', inputmode: 'numeric', min: 1, max: 480, value: String(count || '') }),
+        every: kind === 'bnpl' ? select('every', [['month', 'Monthly'], ['2weeks', 'Every 2 weeks']], x ? x.every : 'month') : null,
+        next: input('next', { type: 'date', value: next || '' }),
+      };
+      const entry = { x, inputs, shown: { next: next || '', count: String(count || '') } };
+      entry.node = h('fieldset.plan-row', null,
+        h('legend', null, kind === 'card' ? 'Card instalment' : 'Buy now, pay later'),
+        kind === 'bnpl' && h('div.pair', null, field('With', inputs.provider), field('For', inputs.name)),
+        kind === 'card' && field('For', inputs.name),
+        h('div.pair', null, field(kind === 'card' ? 'Each month' : 'Each payment', inputs.amount), field(kind === 'card' ? 'Months left' : 'Payments left', inputs.count)),
+        h('div.pair', null, kind === 'bnpl' && field('How often', inputs.every), field('Next payment', inputs.next)),
+        h('button.quiet.danger', { onclick() { rows.splice(rows.indexOf(entry), 1); entry.node.remove(); } }, icon('trash'), 'Remove'));
+      rows.push(entry);
+      box.append(entry.node);
+    }
+    (s.debts || []).filter(d => d.type === kind).forEach(add);
+    const more = h('button.wide.add-row', { onclick: () => add(null) }, icon('plus'), kind === 'card' ? 'Add a card instalment' : 'Add a Tabby or Tamara plan');
+
+    // → { debts } with this kind replaced, or a sentence saying what's wrong.
+    function read() {
+      const mine = [];
+      for (const { x, inputs, shown } of rows) {
+        const provider = inputs.provider ? inputs.provider.value : '';
+        const label = { tabby: 'Tabby', tamara: 'Tamara' }[provider] || '';
+        const name = inputs.name.value.trim() || label;
+        if (!x && !inputs.name.value.trim() && !inputs.amount.value.trim() && !inputs.count.value) continue;
+        const amount = amountFrom(inputs.amount.value, state.settings.currency);
+        const count = Number(inputs.count.value);
+        if (!name) return 'Give each instalment a name.';
+        if (amount === null) return `Enter the payment amount for ${name}.`;
+        if (!Number.isInteger(count) || count < 1 || count > 480) return `How many payments are left on ${name}?`;
+        if (!inputs.next.value) return `When is the next payment for ${name}?`;
+        const value = Object.assign({ id: newId(), type: kind }, x, {
+          name, amount, every: inputs.every ? inputs.every.value : 'month',
+          match: x && x.match ? x.match : label.toLowerCase(),
+        });
+        if (!x || inputs.next.value !== shown.next || inputs.count.value !== shown.count) Object.assign(value, { next: inputs.next.value, count });
+        mine.push(value);
+      }
+      return { debts: [...(state.settings.debts || []).filter(d => d.type !== kind), ...mine] };
+    }
+    return { nodes: [box, more], read };
+  }
+
   // ── Make it yours ──────────────────────────────────────────
-  const CARDS = { watch: 'Watch list', pace: 'Streak and pace', upcoming: 'Coming up', limits: 'Limits', goals: 'Savings goals', recent: 'Latest activity' };
+  const CARDS = { money: 'Your money', watch: 'Watch list', pace: 'Streak and pace', upcoming: 'Coming up', limits: 'Limits', goals: 'Savings goals', recent: 'Latest activity' };
   function homeLayout() {
-    let on = state.settings.home.filter(id => CARDS[id]);
+    let on = A.homeCards().filter(id => CARDS[id]);
     const list = h('ul.rows');
     function draw() {
       const all = [...on, ...Object.keys(CARDS).filter(id => !on.includes(id))];
@@ -328,7 +477,7 @@
       }));
     }
     draw();
-    sheet({ id: 'layout', title: 'Your home screen', body: [h('p.sub', null, 'Your daily number always stays on top.'), list], submit: 'Save', onSubmit: () => A.save({ home: on }) });
+    sheet({ id: 'layout', title: 'Your home screen', body: [h('p.sub', null, 'Your daily number always stays on top.'), list], submit: 'Save', onSubmit: () => A.save({ home: on, homeV: 2 }) });
   }
 
   function watchList() {
@@ -419,5 +568,5 @@
     ] });
   }
 
-  A.sheets = { entry, paste, afford, income, readIncome, item, limit, homeLayout, watchList, ownCategory, account, shortcut, categoryPicker };
+  A.sheets = { entry, paste, afford, income, readIncome, item, limit, homeLayout, watchList, ownCategory, account, shortcut, categoryPicker, money: balancesSheet, moneyForm, planRows };
 })(window.App);

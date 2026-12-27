@@ -118,4 +118,100 @@ test('upcoming lists payments soonest first', () => {
     [['2027-01-01', 'Car loan'], ['2027-01-05', 'Netflix']]);
 });
 
+const items = (list) => list.map(([date, value, category, at, account = 'debit', kind = 'expense']) => ({ date, value, category, at: at || `${date}T08:00:00.000Z`, account, kind }));
+const checked = (extra) => Object.assign({}, plan, { calib: { period: START, date: '2026-12-27', at: '2026-12-27T10:00:00.000Z', balance: 6000, savingsMoved: false, billsPaid: false, familySent: false } }, extra);
+
+test('a balance check takes what is still due out of the account', () => {
+  // 6000 − car 1500 (1 Jan) − Netflix 50 (5 Jan) − bills 500 − savings 1000
+  const t = L.today([], checked(), '2026-12-27');
+  assert.strictEqual(t.leftInPeriod, 2950);
+  assert.strictEqual(t.fromBalance, true);
+  assert.strictEqual(L.today([], checked({ calib: { ...checked().calib, savingsMoved: true, billsPaid: true } }), '2026-12-27').leftInPeriod, 4450);
+});
+
+test('spending before the check is already in the balance; after it, it counts', () => {
+  const before = items([['2026-12-22', 800, 'other']]);
+  assert.strictEqual(L.today(before, checked(), '2026-12-27').leftInPeriod, 2950);
+  const after = before.concat(items([['2026-12-28', 100, 'other']]));
+  assert.strictEqual(L.today(after, checked(), '2026-12-28').leftInPeriod, 2850);
+});
+
+test('the plan wins when the account holds more than it allows', () => {
+  const rich = checked({ calib: { ...checked().calib, balance: 90000 } });
+  const t = L.today([], rich, '2026-12-27');
+  assert.strictEqual(t.pot, L.pot(plan, START));
+  assert.strictEqual(t.fromBalance, false);
+});
+
+test('a balance check works with no salary, and only for its own period', () => {
+  const noSalary = checked({ salary: null });
+  assert.strictEqual(L.today([], noSalary, '2026-12-27').leftInPeriod, 2950);
+  assert.strictEqual(L.today([], noSalary, '2027-01-25'), null);
+});
+
+test('estimated balances follow later texts', () => {
+  const s = { accounts: { debit: { balance: 1000, date: '2026-12-27', at: '2026-12-27T10:00:00.000Z' }, card: { balance: 500, date: '2026-12-27', at: '2026-12-27T10:00:00.000Z' } } };
+  const later = items([
+    ['2026-12-28', 100, 'other'], ['2026-12-28', 40, 'other', null, 'card'],
+    ['2026-12-29', 300, 'other', null, 'cardpay', 'ignored'], ['2026-12-29', 50, 'other', null, 'debit', 'income'],
+    ['2026-12-20', 999, 'other'],
+  ]);
+  const b = L.balances(later, s);
+  assert.strictEqual(b.debit.value, 1000 - 100 - 300 + 50);
+  assert.strictEqual(b.card.value, 500 + 40 - 300);
+});
+
+test('a card bill reserves only what spending has not already counted', () => {
+  const s = Object.assign({}, plan, { debts: [{ name: 'Card bill', amount: 2000, counted: 500, every: 'month', next: '2027-01-02', count: 1 }] });
+  assert.strictEqual(L.asides(s, START).loans, 1500);
+  assert.strictEqual(L.asides(s, '2027-01-20').loans, 0);
+  // the account still has to pay all of it
+  const calib = { period: START, date: '2026-12-27', at: '2026-12-27T10:00:00.000Z', balance: 6000, savingsMoved: true, billsPaid: true, familySent: true };
+  assert.strictEqual(L.today([], Object.assign({}, s, { calib }), '2026-12-27').leftInPeriod, 6000 - 2000 - 50);
+});
+
+const cardSetup = (due) => Object.assign({}, plan, {
+  debts: [{ id: 'card-bill', name: 'Credit card bill', amount: 2000, every: 'month', next: due, count: 1 }], subs: [],
+  accounts: { card: { balance: 2000, date: '2026-12-27', at: '2026-12-27T10:00:00.000Z' } },
+  calib: { period: START, date: '2026-12-27', at: '2026-12-27T10:00:00.000Z', balance: 6000, savingsMoved: true, billsPaid: true, familySent: true },
+});
+
+test('uploading a statement after entering the card balance counts nothing twice', () => {
+  const list = items([['2026-12-22', 800, 'other', null, 'card']]);
+  const s = L.settleCardBill(list, cardSetup('2027-01-02'));
+  assert.strictEqual(s.debts[0].counted, 800);
+  assert.strictEqual(L.pot(s, START), 10000 - 1000 - 500 - 1200);
+  assert.strictEqual(L.today(list, s, '2026-12-27').leftInPeriod, 6000 - 2000);
+});
+
+test('card spending is budgeted once when the bill falls after payday', () => {
+  const list = items([['2026-12-22', 800, 'other', null, 'card']]);
+  const s = L.settleCardBill(list, cardSetup('2027-01-25'));
+  assert.strictEqual(L.today(list, s, '2026-12-27').leftInPeriod, 6000 - 800);       // counts now
+  assert.strictEqual(L.asides(s, '2027-01-20').loans, 2000 - 800);                   // the rest next time
+});
+
+const bill = (amount, date, since) => Object.assign(cardSetup('2027-01-02'), {
+  debts: [{ id: 'card-bill', name: 'Credit card bill', amount, every: 'month', next: '2027-01-02', count: 1 }],
+  accounts: { since, card: { balance: amount, date, at: `${date}T10:00:00.000Z` } },
+});
+
+test('paying last month’s bill doesn’t hide this period’s card spending', () => {
+  const list = items([['2026-12-21', 1000, 'other', null, 'cardpay', 'ignored'], ['2026-12-22', 800, 'other', null, 'card']]);
+  assert.strictEqual(L.settleCardBill(list, bill(800, '2026-12-27')).debts[0].counted, 800);
+});
+
+test('purchases from the period before count as budgeted only if you were using balances then', () => {
+  const list = items([['2026-12-10', 2500, 'other', null, 'card'], ['2026-12-22', 800, 'other', null, 'card']]);
+  assert.strictEqual(L.settleCardBill(list, bill(3000, '2026-12-27', '2026-12-27')).debts[0].counted, 800);    // just started
+  assert.strictEqual(L.settleCardBill(list, bill(3000, '2026-12-27', '2026-11-25')).debts[0].counted, 3000);   // tracked already
+});
+
+test('a card payment reported by both accounts comes off balances once', () => {
+  const list = items([['2026-12-28', 1000, 'other', null, 'cardpay', 'ignored'], ['2026-12-29', 1000, 'other', null, 'cardpay', 'ignored']]);
+  const s = { accounts: { debit: { balance: 5000, date: '2026-12-27', at: '2026-12-27T10:00:00.000Z' }, card: { balance: 1500, date: '2026-12-27', at: '2026-12-27T10:00:00.000Z' } } };
+  const b = L.balances(list, s);
+  assert.deepStrictEqual([b.debit.value, b.card.value], [4000, 500]);
+});
+
 console.log(`\n${passed} passed${process.exitCode ? ', some FAILED' : ''}`);

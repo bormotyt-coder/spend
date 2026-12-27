@@ -12,6 +12,7 @@ window.App = (function () {
   const state = {
     ready: false, rows: [], settings: Object.assign({}, S.DEFAULTS, window.SpendLook.current),
     tab: 'home', period: null, category: null, day: null, query: '', notice: '',
+    fresh: new Set(), statement: {}, shown: null,
   };
 
   // ── DOM ────────────────────────────────────────────────────
@@ -100,7 +101,7 @@ window.App = (function () {
     delivery: ['delivery', 45], fun: ['fun', 330], dining: ['dining', 25], groceries: ['groceries', 145],
     transport: ['transport', 235], shopping: ['shopping', 305], travel: ['travel', 205], health: ['health', 10],
     home: ['rent', 75], loans: ['loans', 265], bills: ['bills', 95], subs: ['subs', 285],
-    family: ['family', 180], cash: ['cash', 125], transfer: ['transfer', 220], other: ['other', 250],
+    family: ['family', 180], cash: ['cash', 125], transfer: ['transfer', 220], fees: ['fees', 15], other: ['other', 250],
   };
   const categories = () => [
     ...P.CATEGORIES.map(([id, name]) => ({ id, name, icon: LOOK[id][0], hue: LOOK[id][1] })),
@@ -108,6 +109,15 @@ window.App = (function () {
   ];
   const category = (id) => categories().find(c => c.id === id) || categories().find(c => c.id === 'other');
   const badge = (c) => h('span.badge', { style: { '--ch': String(c.hue) } }, icon(c.icon));
+  // The shop's own mark when we have it, otherwise the fallback (a category badge).
+  function logo(name, fallback) {
+    const b = window.SpendBrands.find(name);
+    if (!b) return fallback;
+    const art = b.kind === 'text' ? h(`span.brand-text.len${Math.min(5, b.text.length)}`, null, b.text)
+      : svg('svg', { viewBox: b.box, 'aria-hidden': 'true' }, ...b.shapes.map(([t, a]) => svg(t, a)));
+    return h(`span.badge.brand.${b.kind}`, { style: { '--brand': b.bg, '--brand-ink': b.fg }, role: 'img', 'aria-label': b.name }, art);
+  }
+  const heading = (name, text) => h('h2', null, icon(name), h('span', null, text));
 
   // ── Model: stored row → transaction ────────────────────────
   function model(row) {
@@ -121,7 +131,10 @@ window.App = (function () {
       kind: e.kind ?? p.kind ?? 'expense',
       date: e.date ?? localDate(new Date(row.received_at)),
       note: e.note ?? '',
+      at: row.received_at,
+      side: e.account ?? p.account ?? '',          // which account, if known
     };
+    t.account = t.side || state.settings.defaultAccount;
     if (t.amount === null && ['expense', 'income', 'refund'].includes(t.kind)) t.kind = 'review';
     t.value = inHome(t.amount, t.currency);
     t.category = category(e.category
@@ -133,9 +146,6 @@ window.App = (function () {
     .sort((a, b) => b.date.localeCompare(a.date) || b.row.received_at.localeCompare(a.row.received_at));
 
   // ── Small pieces ───────────────────────────────────────────
-  function card(title, ...children) {
-    return h('section.card', null, title && h('h2', null, title), ...children);
-  }
   const meter = (share, over) => h('span.meter', null,
     h(`span.meter-fill${over ? '.over' : ''}`, { style: { width: `${Math.max(0, Math.min(1, share || 0)) * 100}%` } }));
   function segmented(options, value, onPick, label) {
@@ -153,10 +163,43 @@ window.App = (function () {
   const moneyInput = (name, value, props) => input(name, Object.assign({ inputmode: 'decimal', value: value ? String(value) : '', placeholder: '0' }, props));
 
   let toastTimer;
+  const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // The top open sheet, which anything floating must sit inside to be seen.
+  const layer = () => [...document.querySelectorAll('dialog[open]:not(.closing)')].pop() || document.body;
+
+  // Rolls a number from one value to another. The node's last child is the text.
+  function countUp(node, from, to, currency = state.settings.currency) {
+    if (!node || calm() || from === to) return;
+    const label = node.lastChild, end = label.nodeValue, began = performance.now();
+    const step = (now) => {
+      const k = Math.min(1, (now - began) / 700);
+      if (k === 1) { label.nodeValue = end; return; }
+      label.nodeValue = ` ${number(Math.round(from + (to - from) * (1 - (1 - k) ** 3)), currency)}`;
+      requestAnimationFrame(step);
+    };
+    step(began);
+  }
+  // A tick that pops after you add something.
+  function burst(name = 'check') {
+    if (calm()) return;
+    const n = h('div.burst', { 'aria-hidden': 'true' }, icon(name));
+    layer().append(n);
+    setTimeout(() => n.remove(), 900);
+  }
+  function confetti() {
+    if (calm()) return;
+    const box = h('div.confetti', { 'aria-hidden': 'true' }, Array.from({ length: 36 }, (_, i) => h('i', { style: {
+      '--x': `${(Math.random() - .5) * 340}px`, '--y': `${-80 - Math.random() * 260}px`, '--r': `${Math.random() * 720 - 360}deg`,
+      '--d': `${Math.random() * .15}s`, '--ch': String((i * 47) % 360),
+    } })));
+    layer().append(box);
+    setTimeout(() => box.remove(), 1600);
+  }
+
   function toast(text, action) {
     const box = document.getElementById('toast');
     // Inside an open sheet, or the sheet would cover it.
-    ([...document.querySelectorAll('dialog[open]')].pop() || document.body).append(box);
+    layer().append(box);
     box.replaceChildren(text, ...(action ? [h('button', { onclick() { box.classList.remove('show'); action.run(); } }, action.label)] : []));
     box.classList.add('show');
     clearTimeout(toastTimer);
@@ -167,9 +210,11 @@ window.App = (function () {
   function sheet({ title, body, submit, onSubmit, remove, id }) {
     const err = h('p.err', { role: 'alert' });
     const close = () => {
-      if (!dlg.isConnected) return;
+      if (!dlg.isConnected || dlg.classList.contains('closing')) return;
       document.body.append(document.getElementById('toast'));
-      dlg.close();
+      if (calm()) { dlg.close(); return; }
+      dlg.classList.add('closing');                 // slide away, then close
+      setTimeout(() => dlg.close(), 180);
     };
     const save = submit && h('button.primary', {}, submit);
     if (save) save.type = 'submit';
@@ -207,6 +252,6 @@ window.App = (function () {
   return {
     P, L, S, T: window.SpendStats, state, h, svg, icon, localDate, today, periodOf, shortDate, monthYear, periodName, weekday, dayName, atNoon,
     number, money, whole, wholeUp, amount, amountFrom, optionalAmount, sum, categories, category, badge, transactions,
-    card, meter, segmented, field, input, moneyInput, toast, sheet, MONTHS,
+    logo, heading, meter, segmented, field, input, moneyInput, toast, sheet, countUp, burst, confetti, calm, MONTHS,
   };
 })();

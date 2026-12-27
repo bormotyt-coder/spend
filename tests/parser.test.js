@@ -146,4 +146,11 @@ test('categories: keywords, then learned rules win', () => {
   assert.strictEqual(P.categorize('constructor', {}), 'other');
 });
 
+test('which account a text is about', () => {
+  assert.strictEqual(P.parse('AED 20 spent with your Credit Card at SHOP').account, 'card');
+  assert.strictEqual(P.parse('AED 20 debited from your account for DEWA').account, 'debit');
+  assert.strictEqual(P.parse('AED 20 spent at SHOP').account, '');
+  assert.strictEqual(P.parse('AED 500 debited towards your Credit Card').account, 'cardpay');
+});
+
 console.log(`\n${passed} passed${process.exitCode ? ', some FAILED' : ''}`);

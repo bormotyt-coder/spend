@@ -7,9 +7,36 @@
   const $ = (id) => document.getElementById(id);
   const TABS = { home: ['home', 'Home'], activity: ['list', 'Activity'], insights: ['chart', 'Insights'], plan: ['wallet', 'Plan'] };
 
-  A.render = () => {
+  const ORDER = ['home', 'activity', 'insights', 'plan'];
+  const place = (tab) => (ORDER.indexOf(tab) + 1 || ORDER.length + 1);
+  const counts = new Map();                       // last value of each rolling number
+  let settle = 0, arrived = false, fade = 0;
+
+  // Plays the entrance once; later redraws stay still.
+  function enter(direction) {
+    const screen = $('screen');
+    screen.classList.remove('enter', 'enter-left', 'enter-right');
+    void screen.offsetWidth;                      // restart the animations
+    screen.classList.add('enter', `enter-${direction}`);
+    clearTimeout(settle);
+    settle = setTimeout(() => screen.classList.remove('enter', 'enter-left', 'enter-right'), 1300);
+  }
+  // The marker that slides under the current tab.
+  function slidePill() {
+    const pill = document.querySelector('.tabbar .pill');
+    const on = document.querySelector(`[data-tab="${state.tab}"]`);
+    pill.style.opacity = on ? '1' : '0';
+    if (on) pill.style.translate = `${on.offsetLeft + on.offsetWidth / 2 - pill.offsetWidth / 2}px 0`;
+  }
+  addEventListener('resize', slidePill);
+
+  A.render = (entering) => {
     if (!state.ready) return;                     // nothing loaded yet: keep the placeholder
-    window.SpendLook.apply(state.settings.theme, state.settings.mode);
+    window.SpendLook.apply(state.settings.theme, state.settings.mode, state.settings.pattern);
+    const first = !arrived;
+    arrived = true;
+    if (first) enter('left');
+    state.settings = A.L.settleCardBill(A.transactions(), state.settings);
     const { head, body } = A.screens[state.tab]();
     $('screen').replaceChildren(
       h(`header.top.${state.tab}`, null, h('div.inner', null, head)),
@@ -17,16 +44,23 @@
     for (const b of document.querySelectorAll('[data-tab]')) {
       if (b.dataset.tab === state.tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
     }
+    slidePill();
+    for (const n of $('screen').querySelectorAll('[data-count]')) {
+      const to = Number(n.dataset.count), from = counts.get(n.dataset.key);
+      counts.set(n.dataset.key, to);
+      if (entering || first) A.countUp(n, 0, to);
+      else if (from !== undefined) A.countUp(n, from, to);
+    }
+    if (state.fresh.size && !fade) fade = setTimeout(() => { state.fresh.clear(); fade = 0; }, 1500);
   };
 
   // Go to a screen, optionally already filtered.
   A.show = (tab, filter) => {
+    const direction = place(tab) >= place(state.tab) ? 'left' : 'right';
     state.tab = tab;
     Object.assign(state, { category: null, day: null, query: '' }, filter);
-    A.render();
-    $('screen').classList.remove('enter');
-    void $('screen').offsetWidth;                 // restart the entrance
-    $('screen').classList.add('enter');
+    enter(direction);
+    A.render(true);
     window.scrollTo(0, 0);
   };
 
@@ -91,6 +125,7 @@
     b.addEventListener('click', () => A.show(id));
   }
   $('open-add').append(icon('plus'));
+  document.querySelector('.tabbar').prepend(h('span.pill', { 'aria-hidden': 'true' }));
   $('open-add').addEventListener('click', () => A.sheets.entry(null));
   try { if (localStorage.getItem('spend_hide')) document.documentElement.classList.add('hide-amounts'); } catch { /* storage off */ }
 
@@ -105,7 +140,7 @@
   let known;                                      // whose data is on screen
   async function onAuth() {
     const id = S.user ? S.user.id : null;
-    if (known !== undefined && known !== id) { state.rows = []; state.settings = Object.assign({}, S.DEFAULTS); }
+    if (known !== undefined && known !== id) { state.rows = []; state.settings = Object.assign({}, S.DEFAULTS); state.statement = {}; counts.clear(); }
     known = id;
     const last = S.cached();
     if (last) { state.rows = last.rows; state.settings = Object.assign({}, S.DEFAULTS, last.settings); state.ready = true; A.render(); }

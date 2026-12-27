@@ -1,15 +1,15 @@
-// First run: a few questions, one screen each.
+// First run (and "Run setup again"): a few questions, one screen each.
 (function (A) {
   'use strict';
-  const { S, state, h, field, input, moneyInput, segmented, toast } = A;
+  const { S, state, h, icon, field, input, moneyInput, segmented, toast } = A;
 
   // Theme swatches. Picking one shows it straight away.
   A.themePicker = (onPick) => {
     const box = h('div.themes', { role: 'group', 'aria-label': 'Theme' });
     for (const [id, name] of window.SpendLook.THEMES) {
-      box.append(h('button.theme', { 'data-theme': id, 'data-id': id, 'aria-pressed': String(state.settings.theme === id), onclick(ev) {
+      box.append(h('button.theme', { 'data-theme': id, 'data-id': id, 'data-art': window.SpendLook.MATCHING[id], 'aria-pressed': String(state.settings.theme === id), onclick(ev) {
         for (const b of box.children) b.setAttribute('aria-pressed', String(b === ev.currentTarget));
-        window.SpendLook.apply(id, state.settings.mode);
+        window.SpendLook.apply(id, state.settings.mode, state.settings.pattern);
         onPick({ theme: id });
       } }, h('span.swatch', { 'aria-hidden': 'true' }, [40, 75, 30, 100, 55].map(n => h('i', { style: { height: `${n}%` } }))), name));
     }
@@ -19,27 +19,31 @@
   let dlg = null;
   A.setup = {
     get open() { return !!dlg; },
-    close() { if (dlg) { dlg.close(); } },
-    start(step = 0) {
+    // manual: opened by you, so it can be closed.
+    start(step = 0, manual = false) {
       if (dlg) dlg.close();
-      const draft = {};
       const box = h('form', { novalidate: true });
       const err = h('p.err', { role: 'alert' });
-      const mine = h('dialog.setup', { id: 'setup', 'aria-label': 'Set up Spend', oncancel: (ev) => ev.preventDefault(), onclose() { mine.remove(); if (dlg === mine) dlg = null; } }, box);
-      const done = () => { try { localStorage.setItem('spend_setup', '1'); } catch { /* storage off */ } mine.close(); };
+      const mine = h('dialog.setup', { id: 'setup', 'aria-label': 'Set up Spend', oncancel: (ev) => { if (!manual) ev.preventDefault(); },
+        onclose() { document.body.append(document.getElementById('toast')); mine.remove(); if (dlg === mine) dlg = null; } }, box);
+      if (manual) mine.dataset.manual = '1';
+      const done = () => { try { localStorage.setItem('spend_setup', '1'); } catch { /* storage off */ } document.body.append(document.getElementById('toast')); mine.close(); };
 
       const STEPS = [
         () => ({
           title: 'Know what you can spend today.',
-          body: [h('p', null, 'Spend reads your bank texts, sets aside your bills and savings, and gives you one number for the day.')],
+          body: [h('p', null, 'Spend reads your bank texts and statements, sets aside your bills and savings, and gives you one number for the day.')],
           next: 'Get started',
           extra: S.cloudAvailable && !S.user && h('button.on-hero.ghost', { id: 'setup-sign-in', onclick: () => A.sheets.account() }, 'I have an account'),
         }),
-        () => ({
-          title: 'Make it yours.',
-          body: [field('What should I call you?', input('name', { value: state.settings.name, maxlength: 30, autocomplete: 'given-name' })), A.themePicker((c) => Object.assign(draft, c))],
-          read: (e) => { draft.name = e.namedItem('name').value.trim(); },
-        }),
+        () => {
+          let theme = null;
+          return {
+            title: 'Make it yours.',
+            body: [field('What should I call you?', input('name', { value: state.settings.name, maxlength: 30, autocomplete: 'given-name' })), A.themePicker((c) => { theme = c.theme; })],
+            read: (e) => Object.assign({ name: e.namedItem('name').value.trim() }, theme && { theme }),
+          };
+        },
         () => ({
           title: 'What lands on payday?',
           body: [field('Monthly salary', moneyInput('salary', state.settings.salary)),
@@ -47,31 +51,51 @@
               field('Currency', input('currency', { maxlength: 3, autocapitalize: 'characters', value: state.settings.currency }))),
             field('Save each month', moneyInput('savings', state.settings.savings)),
             h('div.pair', null, field('Utilities & phone', moneyInput('bills', (state.settings.fixed || {}).bills)), field('Money home', moneyInput('family', (state.settings.fixed || {}).family)))],
-          read(e) { const r = A.sheets.readIncome(e); if (typeof r === 'string') return r; Object.assign(draft, r); },
+          read: (e) => A.sheets.readIncome(e),
         }),
-        () => ({
-          title: 'How should I talk to you?',
-          body: [segmented([['blunt', 'Blunt'], ['gentle', 'Gentle'], ['numbers', 'Numbers']], state.settings.tone, (tone) => { draft.tone = tone; }, 'Tone'),
-            h('p', null, 'Next, add your loans, instalments and subscriptions under Plan, and paste the bank texts you have had since payday.')],
-          next: 'Open Spend',
-        }),
+        () => {
+          const form = A.sheets.moneyForm();
+          return { title: 'Where do you stand today?', body: form.nodes, read: (e) => form.read(e) };
+        },
+        () => {
+          const rows = A.sheets.planRows('card');
+          return { title: 'Any card instalments?', body: [h('p', null, 'Purchases your card split into monthly payments.'), rows.nodes], read: () => rows.read() };
+        },
+        () => {
+          const rows = A.sheets.planRows('bnpl');
+          return { title: 'Tabby or Tamara?', body: [h('p', null, 'Anything you’re still paying off in parts.'), rows.nodes], read: () => rows.read() };
+        },
+        () => {
+          let tone = null;
+          return {
+            title: 'How should I talk to you?',
+            body: [segmented([['blunt', 'Blunt'], ['gentle', 'Gentle'], ['numbers', 'Numbers']], state.settings.tone, (t) => { tone = t; }, 'Tone'),
+              h('p', null, 'Next, upload a bank or card statement, or paste the texts you’ve had since payday.')],
+            next: 'Open Spend',
+            read: () => (tone ? { tone } : {}),
+          };
+        },
       ];
-      function draw() {
+      function draw(back) {
         const s = STEPS[step]();
         err.textContent = '';
+        box.className = back ? 'step-back' : 'step-in';
         box.replaceChildren(
-          h('div.steps-bar', { role: 'img', 'aria-label': `Step ${step + 1} of ${STEPS.length}` }, STEPS.map((_, i) => h(`i${i <= step ? '.on' : ''}`))),
+          h('div.setup-top', null,
+            h('div.steps-bar', { role: 'img', 'aria-label': `Step ${step + 1} of ${STEPS.length}` }, STEPS.map((_, i) => h(`i${i <= step ? '.on' : ''}`))),
+            manual && h('button.round', { id: 'setup-close', 'aria-label': 'Close', onclick: () => mine.close() }, icon('x'))),
           h('h1', null, s.title), h('div.setup-body', null, s.body), err,
           h('footer', null, h('button.on-hero', { id: 'setup-next' }, s.next || 'Continue'), s.extra,
-            step > 0 && h('button.on-hero.ghost', { onclick() { step--; draw(); } }, 'Back'), step === 0 && h('button.on-hero.ghost', { id: 'setup-skip', onclick: done }, 'Skip setup')));
+            step > 0 && h('button.on-hero.ghost', { onclick() { step--; draw(true); } }, 'Back'), step === 0 && h('button.on-hero.ghost', { id: 'setup-skip', onclick: done }, 'Skip setup')));
         box.querySelector('#setup-next').type = 'submit';
+        mine.scrollTop = 0;
         box.onsubmit = async (ev) => {
           ev.preventDefault();
-          const problem = s.read && s.read(box.elements);
-          if (problem) { err.textContent = problem; return; }
+          const changes = s.read ? s.read(box.elements) : {};
+          if (typeof changes === 'string') { err.textContent = changes; err.scrollIntoView({ block: 'nearest' }); return; }
           try {
-            if (step > 0) await A.save(draft);
-            if (step === STEPS.length - 1) { done(); toast('All set'); return; }
+            if (Object.keys(changes).length) await A.save(changes);
+            if (step === STEPS.length - 1) { done(); A.confetti(); toast('All set'); return; }
             step++; draw();
           } catch (e) { err.textContent = e.message; }
         };
@@ -86,8 +110,8 @@
       let seen = false;
       try { seen = !!localStorage.getItem('spend_setup'); } catch { /* storage off */ }
       const s = state.settings;
-      const fresh = !seen && !s.salary && !s.name && !state.rows.length;
-      if (!fresh) { if (dlg && (s.salary || s.name || state.rows.length)) dlg.close(); return; }
+      const known = s.salary || s.name || state.rows.length;
+      if (seen || known) { if (dlg && !dlg.dataset.manual && known) dlg.close(); return; }
       if (!dlg) A.setup.start(S.user ? 1 : 0);
       else if (S.user && dlg.querySelector('#setup-sign-in')) A.setup.start(1);
     },

@@ -4,8 +4,16 @@
 // ═══════════════════════════════════════════════════════════════
 (function (A) {
   'use strict';
-  const { L, S, T, state, h, svg, icon, today, shortDate, monthYear, periodName, weekday, dayName, money, whole, wholeUp, amount, sum,
-    category, badge, card, meter, segmented, toast, MONTHS } = A;
+  const { L, S, T, state, h, svg, icon, today, shortDate, monthYear, periodName, dayName, money, whole, wholeUp, amount, sum,
+    category, badge, logo, heading, meter, segmented, toast, MONTHS } = A;
+  // A category badge, or the shop's own mark when we know it.
+  const mark = (name, categoryId) => logo(name, badge(category(categoryId)));
+  // A number that rolls up when you arrive and when it changes.
+  const counting = (key, value) => { const n = amount(value); n.dataset.count = String(value); n.dataset.key = key; return n; };
+  A.homeCards = () => {
+    const s = state.settings;                     // older layouts don't know about "money" yet
+    return s.homeV >= 2 ? s.home : ['money', ...s.home.filter(id => id !== 'money')];
+  };
   // Banks shout: "CARREFOUR" reads better as "Carrefour".
   const calm = (name) => name === name.toUpperCase() && name.length > 4 ? name.toLowerCase().replace(/(^|[\s\-.&])\p{L}/gu, (x) => x.toUpperCase()) : name;
   const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -22,7 +30,7 @@
     const start = state.period;
     const items = all.filter(t => A.periodOf(t.date) === start);
     const current = start === now;
-    const pot = L.pot(s, start);
+    const pot = L.potFor(items, s, start);
     const lastStart = L.shiftPeriod(start, -1);
     // Compare like with like: the same number of days into the last period.
     const cutoff = current ? L.addDays(lastStart, T.daysBetween(start, today())) : start;
@@ -63,8 +71,8 @@
   const say = () => VOICE[state.settings.tone] || VOICE.blunt;
 
   // ── Shared pieces ──────────────────────────────────────────
-  function row({ lead, title, sub, end, onclick, extra }) {
-    return h('li', null, h(onclick ? 'button.row' : 'div.row', { onclick }, lead,
+  function row({ lead, title, sub, end, onclick, extra, id }) {
+    return h(`li${id && state.fresh.has(id) ? '.fresh' : ''}`, { 'data-row': id }, h(onclick ? 'button.row' : 'div.row', { onclick }, lead,
       h('span.row-main', null, h('span.row-title', null, title), sub && h('span.sub', null, sub)), end), extra);
   }
   function txRow(t) {
@@ -76,7 +84,7 @@
         : [t.kind === 'income' ? 'Money in' : t.kind === 'refund' ? 'Refund' : c.name !== title && c.name, t.note,
           foreign && `≈ ${money(t.value)}`, t.value === null && 'not counted'].filter(Boolean).join(' · ');
     const look = t.kind === 'income' ? { icon: 'salary', hue: 150 } : t.kind === 'review' ? { icon: 'alert', hue: 70 } : c;
-    return row({ lead: badge(look), title, sub, onclick: () => A.sheets.entry(t),
+    return row({ id: t.row.id, lead: t.kind === 'review' ? badge(look) : logo(t.merchant || t.row.raw_text, badge(look)), title, sub, onclick: () => A.sheets.entry(t),
       end: t.amount === null ? h('span.amt', null, '?') : amount(t.amount, { currency: t.currency, plus, cls: plus ? 'in' : '' }) });
   }
   const list = (rows) => h('ul.rows', null, rows);
@@ -94,15 +102,16 @@
     const top = Math.max(1, ...v.history.map(d => d.spent), (v.state.daily || 0) * .6);
     const caption = h('p.strip-caption.private', { id: 'strip-caption' });
     const rest = () => { caption.textContent = `${whole(Math.max(0, v.state.leftInPeriod))} left · ${plural(v.state.daysLeft, 'day')} to payday`; };
-    const bars = v.history.map(d => h(`span.day${d.future ? '.future' : ''}${d.over ? '.over' : ''}${d.date === today() ? '.today' : ''}`, null,
-      h('span', { style: { height: `${Math.max(0, d.spent) / top * 100}%` } })));
+    const bars = v.history.map((d, i) => h(`span.day${d.future ? '.future' : ''}${d.over ? '.over' : ''}${d.date === today() ? '.today' : ''}`, null,
+      h('span', { style: { height: `${Math.max(0, d.spent) / top * 100}%`, '--i': String(i) } })));
     const strip = h('div.strip', { role: 'img', 'aria-label': `Spending by day, ${periodName(v.start)}. ${plural(v.history.filter(d => d.over).length, 'day')} over the daily amount.` }, bars);
     const read = (ev) => {
       const box = strip.getBoundingClientRect();
       const i = Math.max(0, Math.min(bars.length - 1, Math.floor((ev.clientX - box.left) / box.width * bars.length)));
       bars.forEach((b, k) => b.classList.toggle('picked', k === i));
       const d = v.history[i];
-      caption.textContent = d.future ? `${dayName(d.date)}: still to come` : `${dayName(d.date)}: ${money(Math.max(0, d.spent))} of ${whole(d.allowance)}`;
+      caption.textContent = d.future ? `${dayName(d.date)}: still to come`
+        : d.allowance === null ? `${dayName(d.date)}: ${money(Math.max(0, d.spent))}` : `${dayName(d.date)}: ${money(Math.max(0, d.spent))} of ${whole(d.allowance)}`;
     };
     const stop = () => { bars.forEach(b => b.classList.remove('picked')); rest(); };
     strip.addEventListener('pointerdown', (ev) => { strip.setPointerCapture(ev.pointerId); read(ev); });
@@ -116,30 +125,47 @@
     const st = v.state;
     if (!st) {
       return h('div.hero-main', null, h('p.hero-label', null, 'Spent this pay period'),
-        h('p.hero-number', { id: 'total' }, amount(sum(spentOnly(v.items)))),
+        h('p.hero-number', { id: 'total' }, counting('spent', sum(spentOnly(v.items)))),
         h('p', null, 'Tell me your salary and I can work out what is safe to spend each day.'),
         h('button.on-hero', { id: 'setup-plan', onclick: () => A.sheets.income() }, 'Set up my daily amount'));
     }
     let message, bad = false, number = Math.max(0, Math.floor(st.leftToday + 1e-6));
-    if (st.pot <= 0) { bad = true; number = 0; message = 'Bills, debts and savings take your whole salary. Check your plan.'; }
+    if (st.pot <= 0) { bad = true; number = 0; message = st.fromBalance ? 'What’s in your account doesn’t cover what’s due before payday.' : 'Bills, debts and savings take your whole salary. Check your plan.'; }
     else if (st.leftInPeriod < 0) { bad = true; number = 0; message = say().blown(wholeUp(-st.leftInPeriod), shortDate(L.shiftPeriod(v.start, 1))); }
     else if (st.leftToday < -0.005) { bad = true; message = say().over(wholeUp(-st.leftToday), st.tomorrow === null ? '' : whole(st.tomorrow)); }
     else message = st.spentToday > 0 ? `${money(st.spentToday)} spent of today's ${whole(st.daily)}.` : 'Nothing spent today.';
     return h('div.hero-main', null, h('p.hero-label', null, 'Safe to spend today'),
-      h('p.hero-number', { id: 'total' }, amount(number)),
+      h('p.hero-number', { id: 'total' }, counting('today', number)),
       h(`p.hero-message.private${bad ? '.bad' : ''}`, { id: 'message' }, bad && icon('alert'), h('span', null, message)),
+      st.fromBalance && h('p.hero-note', { id: 'from-balance' }, icon('bank'), 'Based on what’s in your account'),
       st.pot > 0 && dayStrip(v));
   }
 
+  const balanceTile = (name, hue, label, value, key) => h('button.tile.balance', { 'data-id': key, style: { '--ch': String(hue) }, onclick: () => A.sheets.money() },
+    h('span.badge', { style: { '--ch': String(hue) } }, icon(name)), h('span.sub', null, label), h('span.tile-value', null, counting(`bal-${key}`, Math.round(value))));
+
   const HOME = {
+    money(v) {
+      const s = state.settings, b = L.balances(v.all, s);
+      if (!b.debit && !b.card) {
+        return !s.dismissedMoney && h('section.card.prompt', { id: 'money-prompt' }, heading('sparkles', 'Make your number real'),
+          h('p', null, 'Add what’s in your accounts, your card instalments and any Tabby or Tamara plans.'),
+          h('div.pair', null, h('button.primary', { id: 'money-add', onclick: () => A.setup.start(3, true) }, 'Add them'),
+            h('button.quiet', { onclick: () => A.save({ dismissedMoney: true }).catch(e => toast(e.message)) }, 'Not now')));
+      }
+      const since = (b.debit || b.card).date;
+      return h('section.money', { id: 'money-card', 'aria-label': 'Your money' },
+        h('div.tiles', null, b.debit && balanceTile('bank', 225, 'Debit account', b.debit.value, 'debit'), b.card && balanceTile('card', 15, 'Owed on card', b.card.value, 'card')),
+        h('p.sub.center', null, `Estimated from ${dayName(since).replace(/^Today$/, 'today').replace(/^Yesterday$/, 'yesterday')}. Tap to correct.`));
+    },
     watch(v) {
       const ids = state.settings.watch.filter(id => category(id).id === id);
       const anyBefore = spentOnly(v.before).length > 0;
       return ids.length > 0 && h('section.tiles', { id: 'watch', 'aria-label': 'Watch list' }, ids.map(id => {
         const c = category(id), mine = spentOnly(v.items).filter(t => t.category === id);
         const diff = sum(mine) - sum(spentOnly(v.before).filter(t => t.category === id));
-        return h('button.tile', { 'data-id': id, onclick: () => A.show('activity', { category: id }) },
-          badge(c), h('span.sub', null, c.name), h('span.tile-value', null, amount(sum(mine))),
+        return h('button.tile', { 'data-id': id, style: { '--ch': String(c.hue) }, onclick: () => A.show('activity', { category: id }) },
+          badge(c), h('span.sub', null, c.name), h('span.tile-value', null, counting(`watch-${id}`, sum(mine))),
           h(`span.sub${anyBefore && diff > 0.5 ? '.worse' : ''}`, null, !anyBefore ? plural(mine.length, 'time')
             : Math.abs(diff) < 0.5 ? 'Same as last time' : `${diff > 0 ? '▲' : '▼'} ${whole(Math.abs(diff))} vs last`));
       }));
@@ -159,24 +185,24 @@
       if (!next.length) return null;
       const payday = L.shiftPeriod(v.start, 1);
       const due = next.filter(u => u.date < payday).reduce((a, u) => a + u.amount, 0);
-      return h('section.card', { id: 'upcoming' }, h('h2', null, 'Coming up'),
+      return h('section.card', { id: 'upcoming' }, heading('calendar', 'Coming up'),
         h('p.sub.private', null, due ? `${money(due)} due before payday, already set aside.` : 'Nothing more due before payday.'),
         list(next.slice(0, 4).map(u => row({
-          lead: h('span.date-chip', null, h('b', null, String(Number(u.date.slice(8)))), MONTHS[Number(u.date.slice(5, 7)) - 1]),
-          title: u.name, sub: u.date < payday ? dayName(u.date) : 'After payday', end: amount(u.amount),
+          lead: logo(u.name, h('span.date-chip', null, h('b', null, String(Number(u.date.slice(8)))), MONTHS[Number(u.date.slice(5, 7)) - 1])),
+          title: u.name, sub: u.date < payday ? dayName(u.date) : `After payday, ${shortDate(u.date)}`, end: amount(u.amount),
         }))));
     },
     limits(v) {
       const rows = limitRows(v);
-      return rows.length > 0 && h('section.card', { id: 'home-limits' }, h('h2', null, 'Limits'), list(rows));
+      return rows.length > 0 && h('section.card', { id: 'home-limits' }, heading('gauge', 'Limits'), list(rows));
     },
     goals() {
       const goals = state.settings.goals || [];
-      return goals.length > 0 && h('section.card', { id: 'home-goals' }, h('h2', null, 'Savings goals'), list(goals.map(goalRow)));
+      return goals.length > 0 && h('section.card', { id: 'home-goals' }, heading('piggy', 'Savings goals'), list(goals.map(goalRow)));
     },
     recent(v) {
       const shown = v.items.filter(t => ['expense', 'income', 'refund'].includes(t.kind)).slice(0, 5);
-      return h('section.card', { id: 'recent' }, h('h2', null, 'Latest activity'),
+      return h('section.card', { id: 'recent' }, heading('receipt', 'Latest activity'),
         shown.length ? [list(shown.map(txRow)), more('See all', () => A.show('activity'))]
           : empty('paste', 'No spending yet', 'Paste the bank texts you have had since payday to make your daily amount accurate.',
             h('button', { onclick: () => A.sheets.paste() }, 'Paste bank texts')));
@@ -204,10 +230,11 @@
       body: [
         h('div.quick', null,
           v.state && v.state.pot > 0 && h('button', { id: 'open-afford', onclick: () => A.sheets.afford() }, icon('calc'), 'Can I afford it?'),
-          h('button', { id: 'open-paste', onclick: () => A.sheets.paste() }, icon('paste'), 'Paste bank texts')),
+          h('button', { id: 'open-paste', onclick: () => A.sheets.paste() }, icon('paste'), 'Paste texts'),
+          h('button', { id: 'open-statement', onclick: () => A.show('statements') }, icon('upload'), 'Statement')),
         notes.length > 0 && h('section.card.note.private', { id: 'notes' }, notes.map(n => h('p', null, n))),
-        review.length > 0 && h('section.card', { id: 'review' }, h('h2', null, 'Needs a look'), h('p.sub', null, "I couldn't read these, so they aren't counted yet."), list(review.map(txRow))),
-        s.home.map(id => HOME[id] && HOME[id](v)),
+        review.length > 0 && h('section.card', { id: 'review' }, heading('alert', 'Needs a look'), h('p.sub', null, "I couldn't read these, so they aren't counted yet."), list(review.map(txRow))),
+        A.homeCards().map(id => HOME[id] && HOME[id](v)),
         more('Change this screen', () => A.sheets.homeLayout()),
       ],
     };
@@ -294,14 +321,14 @@
     chart.addEventListener('pointermove', (ev) => { if (ev.pointerType === 'mouse' || ev.buttons) read(ev); });
     for (const e of ['pointerup', 'pointercancel', 'pointerleave']) chart.addEventListener(e, stop);
     stop();
-    return h('section.card', { id: 'pace-chart' }, h('h2', null, 'Running total'), h('p.sub', null, 'Set-aside bills and savings are left out.'), caption, chart,
+    return h('section.card', { id: 'pace-chart' }, heading('trendup', 'Running total'), h('p.sub', null, 'Set-aside bills and savings are left out.'), caption, chart,
       h('div.legend', null, h('span.key.mine', null, 'This period'), hasPast && h('span.key.past', null, 'Last period'), pot && h('span.key.pot', null, 'All you have')));
   }
 
   function calendar(v) {
     const offset = (new Date(`${v.start}T00:00:00Z`).getUTCDay() + 6) % 7;
     const max = Math.max(1, ...v.history.map(d => d.spent));
-    return h('section.card', { id: 'calendar' }, h('h2', null, 'Day by day'),
+    return h('section.card', { id: 'calendar' }, heading('calendar', 'Day by day'),
       h('div.cal', null, ['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(d => h('span.cal-head', { 'aria-hidden': 'true' }, d)),
         Array.from({ length: offset }, () => h('span')),
         v.history.map(d => h(`button.cal-day${d.over ? '.over' : ''}${d.date === today() ? '.today' : ''}`, {
@@ -310,6 +337,31 @@
           onclick: () => A.show('activity', { day: d.date }),
         }, String(Number(d.date.slice(8)))))),
       h('p.sub', null, v.pot > 0 ? 'Stronger colour means more spent. A ring marks a day over its amount.' : 'Stronger colour means more spent.'));
+  }
+
+  // What the last few pay periods say (statements you upload feed this).
+  function trends(v) {
+    const all = spentOnly(v.all);
+    const earlier = [1, 2, 3, 4, 5, 6].map(n => all.filter(t => A.periodOf(t.date) === L.shiftPeriod(v.start, -n))).filter(list => list.length);
+    const average = (pick) => earlier.reduce((a, list) => a + sum(list.filter(pick)), 0) / earlier.length;
+    const lines = [];
+    if (earlier.length) {
+      lines.push(['chart', 215, 'Typical pay period', `Average of ${plural(earlier.length, 'earlier one')}`, amount(Math.round(average(() => true)))]);
+      const up = A.categories().map(c => ({ c, over: sum(spentOnly(v.items).filter(t => t.category === c.id)) - average(t => t.category === c.id) }))
+        .filter(x => x.over >= 50).sort((a, b) => b.over - a.over)[0];
+      if (up) lines.push(['trendup', 20, `${up.c.name} is up`, 'Above your usual for a whole period', h('span.worse', null, `+${A.number(Math.round(up.over))}`)]);
+    }
+    const subs = (state.settings.subs || []).reduce((a, x) => a + x.amount / (x.every === 'year' ? 12 : 1), 0);
+    const found = T.repeating(v.all, state.settings);
+    if (subs || found.length) lines.push(['subs', 285, 'Subscriptions', found.length ? `${plural(found.length, 'repeat charge')} not listed yet` : 'A month, from your plan',
+      amount(Math.round(subs + found.reduce((a, f) => a + f.amount, 0)))]);
+    const fees = sum(all.filter(t => t.category === 'fees' && t.date >= L.shiftPeriod(v.start, -5)));
+    if (fees > 0) lines.push(['fees', 15, 'Bank fees & interest', 'Last six pay periods', amount(fees)]);
+    return h('section.card', { id: 'trends' }, heading('sparkles', 'Trends'),
+      lines.length ? list(lines.map(([ic, hue, title, sub, end]) => row({ lead: h('span.badge', { style: { '--ch': String(hue) } }, icon(ic)), title, sub, end,
+        onclick: title === 'Subscriptions' ? () => A.show('plan') : undefined })))
+        : h('p.sub', null, 'Upload a bank or card statement to see how this period compares with earlier months.'),
+      h('button.wide', { id: 'trends-upload', onclick: () => A.show('statements') }, icon('upload'), 'Upload a statement'));
   }
 
   function insights() {
@@ -339,16 +391,17 @@
           h('div', null, h('dt', null, 'Biggest'), h('dd', null, biggest ? amount(Math.round(biggest.value)) : '–')),
           h('div', null, h('dt', null, 'No-spend days'), h('dd', null, String(elapsed.filter(d => d.spent <= 0 && d.date >= v.firstEntry).length)))),
         paceChart(v),
-        byCat.length > 0 && h('section.card', { id: 'cats' }, h('h2', null, 'Where it goes'), list(byCat.map(({ c, value, diff }) => row({
+        trends(v),
+        byCat.length > 0 && h('section.card', { id: 'cats' }, heading('layers', 'Where it goes'), list(byCat.map(({ c, value, diff }) => row({
           lead: badge(c), title: c.name, sub: `${Math.round(value / total * 100)}%${anyBefore && Math.abs(diff) >= 1 ? ` · ${diff > 0 ? '▲' : '▼'} ${whole(Math.abs(diff))}` : ''}`,
           end: amount(value), onclick: () => A.show('activity', { category: c.id }), extra: meter(value / byCat[0].value),
         })))),
         calendar(v),
-        shops.length > 0 && h('section.card', { id: 'shops' }, h('h2', null, 'Top shops'), list(shops.map(x => row({
-          lead: badge(category(x.category)), title: calm(x.name), sub: plural(x.count, 'visit'), end: amount(x.total), onclick: () => A.show('activity', { query: x.name }),
+        shops.length > 0 && h('section.card', { id: 'shops' }, heading('star', 'Top shops'), list(shops.map(x => row({
+          lead: mark(x.name, x.category), title: calm(x.name), sub: plural(x.count, 'visit'), end: amount(x.total), onclick: () => A.show('activity', { query: x.name }),
         })))),
-        totals.filter(n => n > 0).length > 1 && h('section.card', { id: 'trend' }, h('h2', null, 'Last 6 pay periods'),
-          h('div.columns', null, periods.map((p, i) => h(`button.col${p === v.start ? '.current' : ''}`, {
+        totals.filter(n => n > 0).length > 1 && h('section.card', { id: 'trend' }, heading('chart', 'Last 6 pay periods'),
+          h('div.columns', null, periods.map((p, i) => h(`button.col${p === v.start ? '.current' : ''}`, { style: { '--i': String(i) },
             'aria-label': `${periodName(p)}: ${money(totals[i])}`, title: `${periodName(p)}: ${money(totals[i])}`, onclick() { state.period = p; A.render(); },
           }, h('span.private', null, totals[i] ? new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 }).format(totals[i]) : ''),
           h('span.col-track', null, h('span', { style: { height: `${totals[i] / Math.max(...totals) * 100}%` } })), MONTHS[Number(p.slice(5, 7)) - 1])))),
@@ -375,7 +428,7 @@
       extra: [meter(saved / goal.target), aside > 0 && h('div.goal-line', null, h('span.sub.private', null, here >= aside ? `${money(here)} saved this period` : `${money(aside - here)} set aside this period`),
         here < aside && h('button.chip', { async onclick() {
           const deposits = [...(goal.deposits || []), { date: today(), amount: aside - here }];
-          try { await A.save({ goals: state.settings.goals.map(g => g.id === goal.id ? Object.assign({}, g, { deposits }) : g) }); toast('Saved'); } catch (e) { toast(e.message); }
+          try { await A.save({ goals: state.settings.goals.map(g => g.id === goal.id ? Object.assign({}, g, { deposits }) : g) }); A.confetti(); toast('Nicely done'); } catch (e) { toast(e.message); }
         } }, 'I saved it'))],
     });
   }
@@ -393,34 +446,44 @@
     const monthly = subs.reduce((n, { x }) => n + x.amount / (x.every === 'year' ? 12 : 1), 0);
     const found = T.repeating(v.all, s);
     const add = (text, onclick, id) => h('button.wide', { onclick, id }, icon('plus'), text);
+    const balances = L.balances(v.all, s);
+    const bill = (s.debts || []).find(d => d.id === 'card-bill');
+    const held = v.state && v.state.fromBalance;
     return {
       head: [title('Plan'), h('div.hero-main', null, h('p.hero-label', null, 'To spend this pay period'),
-        h('p.hero-number.small', { id: 'plan-pot' }, v.pot === null ? '–' : amount(v.pot)),
-        h('p.hero-message', null, v.pot === null ? 'Start with your salary.' : `${periodName(v.start)}, after everything below`))],
+        h('p.hero-number.small', { id: 'plan-pot' }, v.pot === null ? '–' : counting('pot', v.pot)),
+        h('p.hero-message', null, v.pot === null ? 'Start with your salary or your balance.' : held ? `${periodName(v.start)}, held to what’s in your account` : `${periodName(v.start)}, after everything below`))],
       body: [
-        h('section.card', { id: 'breakdown' }, h('h2', null, 'Where your salary goes'),
+        h('section.card', { id: 'accounts' }, heading('wallet', 'Your money'),
+          balances.debit || balances.card ? list([
+            balances.debit && row({ lead: h('span.badge', { style: { '--ch': '225' } }, icon('bank')), title: 'Debit account', sub: 'Estimated now', end: amount(Math.round(balances.debit.value * 100) / 100), onclick: () => A.sheets.money() }),
+            balances.card && row({ lead: h('span.badge', { style: { '--ch': '15' } }, icon('card')), title: 'Owed on credit card', sub: bill ? `Bill of ${money(bill.amount)} due ${shortDate(bill.next)}` : 'Estimated now', end: amount(Math.round(balances.card.value * 100) / 100), onclick: () => A.sheets.money() }),
+          ].filter(Boolean)) : h('p.sub', null, 'Your debit balance and what you owe on your card.'),
+          h('button.wide', { id: 'edit-money', onclick: () => A.sheets.money() }, icon('refresh'), 'Update balances')),
+        h('section.card', { id: 'breakdown' }, heading('salary', 'Where your salary goes'),
           list([
             row({ lead: h('span.badge', { style: { '--ch': '150' } }, icon('salary')), title: 'Salary', sub: `Every ${s.payday}th`.replace(/(^|[^1])1th/, '$11st').replace(/(^|[^1])2th/, '$12nd').replace(/(^|[^1])3th/, '$13rd'), end: s.salary ? amount(s.salary) : h('span.sub', null, 'Not set') }),
             ...parts.map(([name, n, ic, hue]) => row({ lead: h('span.badge', { style: { '--ch': String(hue) } }, icon(ic)), title: name, end: amount(-n), extra: s.salary && meter(n / s.salary) })),
           ]), h('button.wide', { id: 'edit-income', onclick: () => A.sheets.income() }, 'Edit salary & bills')),
-        h('section.card', { id: 'debts' }, h('h2', null, 'Debts & instalments'),
+        h('section.card', { id: 'debts' }, heading('loans', 'Debts & instalments'),
           h('p.sub.private', null, !debts.length ? 'Loans, Tabby or Tamara, and card instalments.' : owed ? `${money(owed)} left to pay. Debt-free after ${monthYear(lastEnd)}.` : 'Everything is paid off.'),
           list(debts.map(({ d, x }) => row({
-            lead: badge(category('loans')), title: d.name, onclick: () => A.sheets.item('debt', d),
-            sub: x.left ? `${money(d.amount)} ${d.every === '2weeks' ? 'every 2 weeks' : 'a month'}, next ${shortDate(x.nextDue)}` : `${TYPES[d.type] || 'Debt'}, paid off`,
-            end: h('span.end', null, x.left ? [amount(x.remaining), h('span.sub', null, `${x.left} left, to ${monthYear(x.end)}`)] : icon('check')),
+            lead: logo(`${d.match} ${d.name}`, badge(d.type === 'cardbill' ? { icon: 'card', hue: 15 } : category('loans'))), title: d.name,
+            onclick: () => d.type === 'cardbill' ? A.sheets.money() : A.sheets.item('debt', d),
+            sub: !x.left ? `${TYPES[d.type] || 'Card bill'}, paid off` : d.type === 'cardbill' ? `Due ${shortDate(x.nextDue)}` : `${money(d.amount)} ${d.every === '2weeks' ? 'every 2 weeks' : 'a month'}, next ${shortDate(x.nextDue)}`,
+            end: h('span.end', null, x.left ? [amount(x.remaining), d.type !== 'cardbill' && h('span.sub', null, `${x.left} left, to ${monthYear(x.end)}`)] : icon('check')),
           }))), add('Add debt or instalment', () => A.sheets.item('debt'), 'add-debt')),
-        h('section.card', { id: 'subs' }, h('h2', null, 'Subscriptions'),
+        h('section.card', { id: 'subs' }, heading('subs', 'Subscriptions'),
           h('p.sub.private', null, subs.length ? `About ${money(monthly)} a month, ${money(monthly * 12)} a year.` : 'Netflix, gym, phone apps and the like.'),
-          list(subs.map(({ x, next }) => row({ lead: badge(category('subs')), title: x.name, sub: `${x.every === 'year' ? 'Yearly' : 'Monthly'}${next ? `, renews ${shortDate(next)}` : ''}`,
+          list(subs.map(({ x, next }) => row({ lead: mark(`${x.name} ${x.match || ''}`, 'subs'), title: x.name, sub: `${x.every === 'year' ? 'Yearly' : 'Monthly'}${next ? `, renews ${shortDate(next)}` : ''}`,
             end: amount(x.amount), onclick: () => A.sheets.item('sub', x) }))),
           found.map(f => h('div.suggest', { 'data-key': f.key }, h('p', null, h('b', null, calm(f.name)), ' has charged about ', amount(f.amount), ` ${f.count} months running. A subscription?`),
             h('button.chip', { onclick: () => A.sheets.item('sub', null, { name: calm(f.name).slice(0, 40), match: f.name.slice(0, 40), amount: f.amount, next: f.last, every: 'month' }) }, 'Add it'),
             h('button.chip', { onclick: () => A.save({ notSubs: [...(s.notSubs || []), f.key] }).catch(e => toast(e.message)) }, 'No'))),
           add('Add subscription', () => A.sheets.item('sub'), 'add-sub')),
-        h('section.card', { id: 'goals' }, h('h2', null, 'Savings goals'), !(s.goals || []).length && h('p.sub', null, 'A trip, an emergency fund, anything with a target and a date.'),
+        h('section.card', { id: 'goals' }, heading('piggy', 'Savings goals'), !(s.goals || []).length && h('p.sub', null, 'A trip, an emergency fund, anything with a target and a date.'),
           list((s.goals || []).map(goalRow)), add('Add savings goal', () => A.sheets.item('goal'), 'add-goal')),
-        h('section.card', { id: 'limits' }, h('h2', null, 'Limits'), h('p.sub', null, 'A cap on one category each pay period.'), list(limitRows(v)), add('Add limit', () => A.sheets.limit(), 'add-limit')),
+        h('section.card', { id: 'limits' }, heading('gauge', 'Limits'), h('p.sub', null, 'A cap on one category each pay period.'), list(limitRows(v)), add('Add limit', () => A.sheets.limit(), 'add-limit')),
       ],
     };
   }
@@ -429,36 +492,46 @@
   function you() {
     const s = state.settings;
     const put = (changes) => A.save(changes).catch(e => toast(e.message));
-    const go = (ic, hue, name, sub, onclick, id) => row({ lead: h('span.badge', { style: { '--ch': String(hue) } }, icon(ic)), title: name, sub, onclick, end: icon('right'), extra: null, id });
+    const go = (ic, hue, name, sub, onclick) => row({ lead: h('span.badge', { style: { '--ch': String(hue) } }, icon(ic)), title: name, sub, onclick, end: icon('right') });
+    const { PATTERNS, MATCHING } = window.SpendLook;
+    const patterns = h('div.patterns', { role: 'group', 'aria-label': 'Background' }, PATTERNS.map(([id, name]) => h('button.pattern', {
+      'data-id': id, 'aria-pressed': String(s.pattern === id), onclick: () => put({ pattern: id }),
+    }, h('span.preview', { 'data-art': id === 'auto' ? MATCHING[s.theme] : id, 'aria-hidden': 'true' }), name)));
     const name = h('input', { name: 'name', id: 'your-name', value: s.name, maxlength: 30, placeholder: 'Your name', autocomplete: 'given-name', 'aria-label': 'Your name', onchange: () => put({ name: name.value.trim() }) });
     return {
       head: [h('div.title-row', null, h('button.round', { id: 'back', 'aria-label': 'Back', onclick: () => A.show('home') }, icon('left')), h('h1', null, 'You')),
         h('label.name-field', null, h('span.avatar.big', null, s.name ? [...s.name][0].toUpperCase() : '?'), name)],
       body: [
-        h('section.card', { id: 'look' }, h('h2', null, 'Theme'), A.themePicker(put),
+        h('section.card', { id: 'look' }, heading('palette', 'Theme'), A.themePicker(put),
           segmented([['auto', 'Automatic'], ['light', 'Light'], ['dark', 'Dark']], s.mode, (mode) => put({ mode }), 'Light or dark')),
-        h('section.card', { id: 'voice' }, h('h2', null, 'How it talks to you'),
+        h('section.card', { id: 'background' }, heading('image', 'Background'), patterns),
+        h('section.card', { id: 'voice' }, heading('message', 'How it talks to you'),
           segmented([['blunt', 'Blunt'], ['gentle', 'Gentle'], ['numbers', 'Numbers']], s.tone, (tone) => put({ tone }), 'Tone'),
           h('p.quote', null, (VOICE[s.tone] || VOICE.blunt).over(money(80), money(140)))),
-        card('Make it yours', list([
+        h('section.card', { id: 'yours' }, heading('sliders', 'Make it yours'), list([
           go('home', 230, 'Home screen', 'Choose the cards and their order', () => A.sheets.homeLayout()),
           go('eye', 45, 'Watch list', s.watch.map(id => category(id).name).join(', ') || 'Nothing', () => A.sheets.watchList()),
           go('salary', 150, 'Salary, bills and payday', `Payday on the ${s.payday}`, () => A.sheets.income()),
+          go('wallet', 200, 'Balances', 'Debit account and credit card', () => A.sheets.money()),
+          go('sparkles', 310, 'Run setup again', 'Salary, balances and instalments, step by step', () => A.setup.start(1, true)),
         ])),
-        h('section.card', { id: 'own-cats' }, h('h2', null, 'Your own categories'),
+        h('section.card', { id: 'own-cats' }, heading('tag', 'Your own categories'),
           list((s.cats || []).map(c => row({ lead: badge(c), title: c.name, end: icon('right'), onclick: () => A.sheets.ownCategory(c) }))),
           h('button.wide', { id: 'add-cat', onclick: () => A.sheets.ownCategory() }, icon('plus'), 'New category')),
-        h('section.card', { id: 'account-card' }, h('h2', null, 'Account'),
+        h('section.card', { id: 'account-card' }, heading('shield', 'Account'),
           S.user ? [h('p.sub', null, `Signed in as ${S.user.email}. Synced.`),
             list([go('phone', 205, 'Automatic bank texts', 'Connect the iPhone Shortcut', () => A.sheets.shortcut())]),
             h('button.wide', { id: 'sign-out', onclick: () => S.signOut() }, icon('logout'), 'Sign out')]
             : S.cloudAvailable ? [h('p.sub', null, 'Your data is only on this phone. Sign in to back it up and to receive bank texts automatically.'),
               h('button.primary.wide', { id: 'sign-in', onclick: () => A.sheets.account() }, 'Sign in')]
               : h('p.sub', null, S.configured ? 'Sync is unavailable: the sign-in library did not load.' : 'Sync is not set up: add your Supabase URL and key to config.js.')),
-        card('Your data', h('button.wide', { id: 'export', onclick: () => A.exportCsv() }, icon('download'), 'Export as spreadsheet (CSV)')),
+        h('section.card', { id: 'data' }, heading('file', 'Your data'),
+          h('button.wide', { id: 'you-upload', onclick: () => A.show('statements') }, icon('upload'), 'Upload a statement'),
+          h('button.wide', { id: 'export', onclick: () => A.exportCsv() }, icon('download'), 'Export as spreadsheet (CSV)')),
       ],
     };
   }
 
   A.screens = { home, activity, insights, plan, you };
+
 })(window.App);

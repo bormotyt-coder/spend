@@ -41,11 +41,14 @@
     }
   }
 
-  async function add(entry) {
-    const row = Object.assign({ id: uuid(), raw_text: null, edits: {}, received_at: new Date().toISOString() }, entry);
-    if (!user) { write(L_ENTRIES, [row, ...read(L_ENTRIES, [])]); return; }
-    check(await sb.from('spend_entries').insert(row));
+  const filled = (entry) => Object.assign({ id: uuid(), raw_text: null, edits: {}, received_at: new Date().toISOString() }, entry);
+  async function addMany(entries) {
+    const rows = entries.map(filled);
+    if (!user) { write(L_ENTRIES, [...rows, ...read(L_ENTRIES, [])]); return rows.map(r => r.id); }
+    for (let i = 0; i < rows.length; i += 200) check(await sb.from('spend_entries').insert(rows.slice(i, i + 200)));
+    return rows.map(r => r.id);
   }
+  const add = async (entry) => (await addMany([entry]))[0];
 
   async function update(id, patch) {
     if (!user) { write(L_ENTRIES, read(L_ENTRIES, []).map(e => e.id === id ? Object.assign(e, patch) : e)); return; }
@@ -61,7 +64,10 @@
     currency: 'AED', payday: 20, salary: null, savings: null, fixed: {}, rules: {}, debts: [], subs: [], goals: [],
     // How you like the app
     name: '', theme: 'lagoon', mode: 'auto', tone: 'blunt', watch: ['delivery', 'fun'], limits: {}, cats: [], notSubs: [],
-    home: ['watch', 'pace', 'upcoming', 'limits', 'goals', 'recent'],
+    home: ['money', 'watch', 'pace', 'upcoming', 'limits', 'goals', 'recent'], homeV: 0,
+    pattern: 'auto',
+    // What's in your accounts, and the check that sets this period's money.
+    accounts: {}, calib: null, defaultAccount: 'debit', statements: [], dismissedMoney: false,
   };
 
   // Last seen account data, so the app opens instantly and works offline.
@@ -102,6 +108,7 @@
       await saveSettings(Object.assign({}, local, cloud, {
         rules: Object.assign({}, local.rules, cloud.rules),
         debts: both('debts'), subs: both('subs'), goals: both('goals'), cats: both('cats'),
+        accounts: Object.assign({}, local.accounts, cloud.accounts), calib: cloud.calib || local.calib || null,
       }));
       localStorage.removeItem(L_SETTINGS);
     }
@@ -137,7 +144,7 @@
   }
 
   window.SpendStore = {
-    init, cached, remember, DEFAULTS, list, add, update, remove, getSettings, saveSettings, uploadLocal, newKey, testKey,
+    init, cached, remember, DEFAULTS, list, add, addMany, update, remove, getSettings, saveSettings, uploadLocal, newKey, testKey,
     signIn: async (email, password) => check(await sb.auth.signInWithPassword({ email, password })),
     signUp: async (email, password) => check(await sb.auth.signUp({ email, password })),
     signOut: async () => { localStorage.removeItem(L_CACHE); await sb.auth.signOut({ scope: 'local' }); },

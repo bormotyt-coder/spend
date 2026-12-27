@@ -16,7 +16,9 @@
   // Spending covered by reserved money (a loan payment, say) is not in it.
   function days(items, settings, start, today) {
     const reserved = L.asides(settings, start);
-    const pot = L.pot(settings, start);
+    const pot = L.potFor(items, settings, start);
+    // Days before a binding balance check can't be judged.
+    const since = L.fromBalance(items, settings, start) ? settings.calib.date : start;
     const length = daysBetween(start, L.shiftPeriod(start, 1));
     const list = [];
     let before = 0;
@@ -24,7 +26,7 @@
       const date = L.addDays(start, i);
       const total = L.charge(items.filter(t => t.date <= date), reserved).total;
       const spent = total - before;
-      const allowance = pot === null ? null : Math.max(0, (pot - before) / (length - i));
+      const allowance = pot === null || date < since ? null : Math.max(0, (pot - before) / (length - i));
       const future = date > today;
       list.push({ date, spent, total, allowance, future, over: !future && allowance !== null && spent > allowance + 0.005 });
       before = total;
@@ -47,12 +49,16 @@
   // Where the period ends up at the average so far. Null until day 4: one big
   // shop on day one says nothing about the month.
   function pace(history, pot, today) {
-    const past = history.filter(d => d.date <= today);
-    if (pot === null || pot <= 0 || past.length < 4) return null;
-    const perDay = past[past.length - 1].total / past.length;
-    const projected = perDay * history.length;
-    const lasts = perDay > 0 ? Math.floor(pot / perDay) : Infinity;
-    return { perDay, projected, left: pot - projected, runsOut: lasts < history.length ? history[lasts].date : null };
+    const first = history.findIndex(d => d.allowance !== null);
+    if (pot === null || pot <= 0 || first < 0) return null;
+    const past = history.slice(first).filter(d => d.date <= today);
+    if (past.length < 4) return null;
+    const base = first ? history[first - 1].total : 0;
+    const perDay = (past[past.length - 1].total - base) / past.length;
+    const days = history.length - first;
+    const projected = base + perDay * days;
+    const lasts = perDay > 0 ? Math.floor((pot - base) / perDay) : Infinity;
+    return { perDay, projected, left: pot - projected, runsOut: lasts < days ? history[first + lasts].date : null };
   }
 
   function shops(items) {

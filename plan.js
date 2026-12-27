@@ -101,7 +101,10 @@
     const fixed = settings.fixed || {};
     const scheduled = (list) => (list || [])
       .filter(i => !i.since || end > i.since)
-      .reduce((a, i) => a + i.amount * occurrences(i, start, end).length, 0);
+      .reduce((a, i) => {
+        const n = occurrences(i, start, end).length;
+        return a + (n ? Math.max(0, i.amount * n - (i.counted || 0)) : 0);
+      }, 0);
     return {
       loans: scheduled(settings.debts),
       bills: fixed.bills || 0,
@@ -115,6 +118,97 @@
     if (!settings.salary) return null;
     return settings.salary - (settings.savings || 0)
       - Object.values(asides(settings, start)).reduce((a, n) => a + n, 0);
+  }
+
+  // Card purchases logged before you said what you owe are part of that bill and
+  // have been budgeted already, so the bill mustn't set them aside again.
+  // What you owe is your newest purchases, so this looks back one period at most,
+  // and never before you started giving balances.
+  function settleCardBill(items, settings) {
+    const accounts = settings.accounts || {}, card = accounts.card;
+    if (!card || !(settings.debts || []).some(d => d.id === 'card-bill')) return settings;
+    const start = periodStart(card.date, settings.payday);
+    const first = periodStart(accounts.since || card.date, settings.payday);
+    const previous = shiftPeriod(start, -1), from = first > previous ? first : previous;
+    const bought = (after) => items.reduce((a, t) => {
+      if (t.account !== 'card' || t.value === null || !(t.at <= card.at) || t.date < after || t.date > card.date) return a;
+      return a + (t.kind === 'expense' ? t.value : t.kind === 'refund' ? -t.value : 0);
+    }, 0);
+    const upTo = (amount, value) => Math.max(0, Math.min(amount, value));
+    return Object.assign({}, settings, { debts: settings.debts.map(d => d.id !== 'card-bill' ? d
+      : Object.assign({}, d, { counted: upTo(d.amount, bought(from)), spent: upTo(d.amount, bought(start)) })) });
+  }
+
+  // A balance check: what is really in the account, less what still has to
+  // come out of it before payday. Only for the period it was made in.
+  // calib: { period, at, date, balance, savingsMoved, billsPaid, familySent }
+  function cashPot(items, settings, start) {
+    const c = settings.calib;
+    if (!c || c.period !== start) return null;
+    const end = shiftPeriod(start, 1);
+    const reserved = asides(settings, start);
+    const before = items.filter(t => t.at <= c.at);
+    const due = (list) => (list || []).filter(i => !i.since || end > i.since)
+      .reduce((a, i) => a + i.amount * occurrences(i, c.date, end).length, 0);
+    const paid = (category) => before.reduce((a, t) => a + (t.category !== category || t.value === null ? 0
+      : t.kind === 'expense' ? t.value : t.kind === 'refund' ? -t.value : 0), 0);
+    const goals = (settings.goals || []).reduce((a, g) => a + Math.max(0, goalAside(g, start)
+      - total((g.deposits || []).filter(d => d.date >= start && d.date <= c.date))), 0);
+    // A card bill due after payday comes out of the next salary, but what you
+    // already spent on the card still counts against this period.
+    const later = (settings.debts || []).find(d => d.id === 'card-bill' && d.next >= end);
+    const owed = due(settings.debts) + due(settings.subs) + goals + (later ? later.spent || 0 : 0)
+      + (c.billsPaid ? 0 : Math.max(0, reserved.bills - paid('bills')))
+      + (c.familySent ? 0 : Math.max(0, reserved.family - paid('family')))
+      + (c.savingsMoved ? 0 : settings.savings || 0);
+    // Spending up to the check is already out of the balance.
+    return c.balance - owed + charge(before, reserved).total;
+  }
+
+  // What the period has to spend: your plan, or less if your account says so.
+  // items must all be from the period that starts on `start`.
+  function potFor(items, settings, start) {
+    const plan = pot(settings, start);
+    const cash = cashPot(items, settings, start);
+    if (cash === null) return plan;
+    return plan === null ? cash : Math.min(plan, cash);
+  }
+  function fromBalance(items, settings, start) {
+    const cash = cashPot(items, settings, start);
+    const plan = pot(settings, start);
+    return cash !== null && (plan === null || cash < plan);
+  }
+
+  // Estimated balances now: what you entered, moved by every text since.
+  // A card payment is often reported twice, by your account and by your card.
+  function onePerPayment(items) {
+    const seen = [];
+    return [...items].sort((a, b) => a.date.localeCompare(b.date)).filter(t => {
+      if (t.account !== 'cardpay') return true;
+      const twin = seen.find(x => !x.paired && x.value === t.value && dayNumber(t.date) - dayNumber(x.date) <= 3);
+      if (twin) { twin.paired = true; return false; }
+      seen.push({ value: t.value, date: t.date });
+      return true;
+    });
+  }
+
+  function balances(items, settings) {
+    const out = {};
+    const once = onePerPayment(items);
+    for (const kind of ['debit', 'card']) {
+      const from = (settings.accounts || {})[kind];
+      if (!from) continue;
+      let value = from.balance;
+      for (const t of once) {
+        if (!(t.at > from.at) || t.value === null) continue;
+        if (t.account === 'cardpay') { value -= t.value; continue; }   // leaves debit, clears card
+        if (t.account !== kind) continue;
+        const spent = t.kind === 'expense' ? t.value : t.kind === 'refund' || (t.kind === 'income' && kind === 'debit') ? -t.value : 0;
+        value += kind === 'card' ? spent : -spent;
+      }
+      out[kind] = { value, date: from.date };
+    }
+    return out;
   }
 
   // Debt payments and renewals in [from, from + days), soonest first.
@@ -169,7 +263,7 @@
   // The state of the period that contains `today`. Items must all be from it.
   function today(items, settings, date) {
     const start = periodStart(date, settings.payday);
-    const money = pot(settings, start);
+    const money = potFor(items, settings, start);
     if (money === null) return null;
     const reserved = asides(settings, start);
     const daysLeft = dayNumber(shiftPeriod(start, 1)) - dayNumber(date);
@@ -179,6 +273,7 @@
     const daily = (money - before) / daysLeft;
     return {
       pot: money,
+      fromBalance: fromBalance(items, settings, start),
       daysLeft,
       daily,
       spentToday,
@@ -192,6 +287,6 @@
 
   return {
     FIXED, periodStart, shiftPeriod, addDays, occurrences, debtStatus,
-    goalAside, goalSaved, asides, pot, upcoming, matchCommitment, charge, today,
+    goalAside, goalSaved, asides, pot, settleCardBill, potFor, fromBalance, balances, upcoming, matchCommitment, charge, today,
   };
 });

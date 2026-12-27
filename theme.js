@@ -7,19 +7,29 @@ window.SpendLook = (function () {
     ['lagoon', 'Lagoon'], ['palm', 'Palm'], ['dusk', 'Dusk'],
     ['saffron', 'Saffron'], ['hibiscus', 'Hibiscus'], ['ink', 'Ink'],
   ];
-  let look = { theme: 'lagoon', mode: 'auto' };
+  // Background art. 'auto' picks the one that suits the theme.
+  const PATTERNS = [
+    ['auto', 'Matching'], ['waves', 'Waves'], ['dunes', 'Dunes'], ['skyline', 'Skyline'], ['geometry', 'Stars'],
+    ['topo', 'Contours'], ['blooms', 'Blooms'], ['dots', 'Dots'], ['none', 'Plain'],
+  ];
+  const MATCHING = { lagoon: 'waves', palm: 'geometry', dusk: 'skyline', saffron: 'dunes', hibiscus: 'blooms', ink: 'topo' };
+  let look = { theme: 'lagoon', mode: 'auto', pattern: 'auto' };
   try { look = Object.assign(look, JSON.parse(localStorage.getItem('spend_look'))); } catch { /* first visit */ }
 
   function paint() {
     root.dataset.theme = look.theme;
+    root.dataset.pattern = look.pattern === 'auto' ? MATCHING[look.theme] : look.pattern;
     root.dataset.dark = String(look.mode === 'dark' || (look.mode === 'auto' && system.matches));
   }
-  function apply(theme, mode) {
-    look = { theme: THEMES.some(([id]) => id === theme) ? theme : 'lagoon', mode: mode || 'auto' };
+  function apply(theme, mode, pattern) {
+    look = {
+      theme: THEMES.some(([id]) => id === theme) ? theme : 'lagoon', mode: mode || 'auto',
+      pattern: PATTERNS.some(([id]) => id === pattern) ? pattern : 'auto',
+    };
     try { localStorage.setItem('spend_look', JSON.stringify(look)); } catch { /* storage full or off */ }
     paint();
   }
   system.addEventListener('change', paint);
   paint();
-  return { THEMES, apply, get current() { return look; } };
+  return { THEMES, PATTERNS, MATCHING, apply, get current() { return look; } };
 })();

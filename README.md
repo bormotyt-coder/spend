@@ -9,12 +9,15 @@ A spending tracker for iPhone, fed by bank text messages.
   glance, things worth a look (counted twice, a price rise, texts that stopped),
   a recap in the week after payday, watch list with limits, payments coming up,
   streak and pace, and balances. Cards can be hidden and reordered.
-- **Activity:** every transaction by day, with search and category filters.
-- **Insights:** running total against the last period, categories, a calendar,
-  top shops and the last six pay periods.
+- **Activity:** every transaction by day, with search and category filters, or a
+  calendar with each day's total and what's due.
+- **Insights:** where your salary goes (money flow), running total against the
+  last period, categories, top shops and the last six pay periods.
 - **Plan:** three parts. *Money*: balances, salary and bills. *Bills & debts*:
   what's due, debts, instalments and subscriptions, with suggestions from your
-  spending. *Goals & limits*: savings goals and category limits.
+  spending. A line shows what you owe falling to zero. *Goals & limits*:
+  savings goals (on track or at risk, from what you really put in) and category
+  limits, each with a mark for where today falls.
 - **You:** automatic purchases, name, six themes (light and dark), backgrounds, tone of voice, own
   categories, balances, account, Shortcut key and CSV export.
 

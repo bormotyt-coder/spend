@@ -170,5 +170,70 @@
       top: { category, amount }, days: list.filter(d => d.allowance !== null).length, inside: list.filter(d => d.allowance !== null && !d.over).length };
   }
 
-  return { daysBetween, days, streak, pace, shops, repeating, tidy, doubles, rises, recap };
+  // Your salary, split into where it goes. The lines always add up to `total`.
+  // Reserved money counts in full, paid yet or not, so what's left matches Home.
+  function flow(items, settings, start, most = 9) {
+    const reserved = L.asides(settings, start), fixed = L.FIXED.map(([id]) => id);
+    const salary = settings.salary || 0, net = {};
+    for (const t of items) {
+      const sign = t.kind === 'expense' ? 1 : t.kind === 'refund' ? -1 : 0;
+      if (sign && t.value !== null) net[t.category] = (net[t.category] || 0) + sign * t.value;
+    }
+    const add = (list) => list.reduce((a, x) => a + x.value, 0);
+    const lines = [{ id: 'savings', value: salary ? (settings.savings || 0) + reserved.goals : 0 },
+      ...fixed.map(id => ({ id, category: id, value: Math.max(reserved[id], net[id] || 0) }))].filter(x => x.value > 0.005);
+    const chosen = Object.entries(net).filter(([id, value]) => !fixed.includes(id) && value > 0.005)
+      .map(([id, value]) => ({ id, category: id, value })).sort((a, b) => b.value - a.value);
+    const room = Math.max(2, most - 2 - lines.length);
+    lines.push(...(chosen.length > room ? [...chosen.slice(0, room - 1), { id: 'rest', value: add(chosen.slice(room - 1)) }] : chosen));
+    const used = add(lines);
+    if (!salary) return { salary, total: used, over: 0, lines };
+    // Your account held less than the plan: that money went before you logged it.
+    const unlogged = Math.min(Math.max(0, salary - used), Math.max(0, L.pot(settings, start) - L.potFor(items, settings, start)));
+    if (unlogged > 0.5) lines.push({ id: 'unlogged', value: unlogged });
+    const left = salary - add(lines);
+    if (left > 0.005) lines.push({ id: 'left', value: left });
+    return { salary, total: Math.max(salary, used), over: Math.max(0, used - salary), lines };
+  }
+
+  // Will this goal make its date at the rate you've really been saving?
+  // status: 'done', 'missed' (date gone), 'new' (nothing to judge yet), 'ok', 'risk'
+  function goalPace(goal, date, payday) {
+    const start = L.periodStart(date, payday);
+    const deposits = [...(goal.deposits || [])].sort((a, b) => a.date.localeCompare(b.date));
+    const first = goal.since || (deposits[0] && deposits[0].date < start ? deposits[0].date : start);
+    const since = L.periodStart(first < date ? first : date, payday);
+    const began = goal.saved || 0, saved = L.goalSaved(goal);
+    let sum = began;
+    const steps = [{ date: since, saved: began }, ...deposits.map(d => ({ date: d.date, saved: sum += d.amount }))];
+    const out = { saved, since, steps, end: null };
+    if (saved >= goal.target) return Object.assign(out, { status: 'done' });
+    if (goal.by < date) return Object.assign(out, { status: 'missed' });
+    let finished = 0;
+    while (L.shiftPeriod(since, finished + 1) <= start) finished++;
+    const here = deposits.some(d => d.date >= start);
+    if (!finished && !here) return Object.assign(out, { status: 'new' });
+    const rate = (saved - began) / (finished + (here ? 1 : 0));
+    if (rate <= 0) return Object.assign(out, { status: 'risk' });
+    const more = Math.ceil((goal.target - saved) / rate - 1e-6);
+    // Past 50 years it isn't a date worth showing.
+    const end = more > 600 ? null : L.shiftPeriod(start, more - (here ? 0 : 1));
+    return Object.assign(out, { end, status: end && end <= goal.by ? 'ok' : 'risk' });
+  }
+
+  // What you'll still owe at the end of each pay period, down to zero.
+  function debtLine(debts, date, payday) {
+    const due = (debts || []).flatMap(d => L.occurrences(Object.assign({ every: 'month' }, d), date, '9999-12-31').map(on => ({ on, amount: d.amount })))
+      .sort((a, b) => a.on.localeCompare(b.on));
+    let left = due.reduce((a, d) => a + d.amount, 0), i = 0;
+    const points = [{ date, left }];
+    for (let k = 1; i < due.length; k++) {
+      const end = L.shiftPeriod(L.periodStart(date, payday), k);
+      while (i < due.length && due[i].on < end) left -= due[i++].amount;
+      points.push(i < due.length ? { date: L.addDays(end, -1), left } : { date: due[i - 1].on, left: 0 });
+    }
+    return points;
+  }
+
+  return { daysBetween, days, streak, pace, shops, repeating, tidy, doubles, rises, recap, flow, goalPace, debtLine };
 });

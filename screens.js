@@ -5,7 +5,7 @@
 (function (A) {
   'use strict';
   const { L, S, T, state, h, svg, icon, today, shortDate, monthYear, periodName, dayName, money, whole, wholeUp, amount, sum,
-    category, badge, logo, heading, meter, segmented, toast, MONTHS } = A;
+    category, badge, logo, heading, meter, limitMeter, tooFast, segmented, toast, MONTHS } = A;
   // A category badge, or the shop's own mark when we know it.
   const mark = (name, categoryId) => logo(name, badge(category(categoryId)));
   // A number that rolls up when you arrive and when it changes.
@@ -44,6 +44,8 @@
       state: current ? L.today(items, s, today()) : null,
       charge: L.charge(items, L.asides(s, start)),
       history: T.days(items, s, start, current ? today() : L.addDays(L.shiftPeriod(start, 1), -1)),
+      // How far through the pay period today is; null once it's over.
+      elapsed: current ? (T.daysBetween(start, today()) + 1) / T.daysBetween(start, L.shiftPeriod(start, 1)) : null,
       firstEntry: all.length ? all[all.length - 1].date : null,
     };
   }
@@ -171,9 +173,9 @@
         const max = (state.settings.limits || {})[id], used = sum(mine);
         return h('button.tile', { 'data-id': id, style: { '--ch': String(c.hue) }, onclick: () => A.show('activity', { category: id }) },
           badge(c), h('span.sub', null, c.name), h('span.tile-value', null, counting(`watch-${id}`, sum(mine))),
-          h(`span.sub${anyBefore && diff > 0.5 ? '.worse' : ''}`, null, !anyBefore ? plural(mine.length, 'time')
+          h(`span.sub${anyBefore && diff > 0.5 ? '.worse' : anyBefore && diff < -0.5 ? '.better' : ''}`, null, !anyBefore ? plural(mine.length, 'time')
             : Math.abs(diff) < 0.5 ? 'Same as last time' : `${diff > 0 ? '▲' : '▼'} ${whole(Math.abs(diff))} vs last`),
-          max && [meter(used / max, used > max), h(`span.sub.private${used > max ? '.worse' : ''}`, null, used > max ? `${wholeUp(used - max)} over your limit` : `${whole(max - used)} left of ${A.number(max)}`)]);
+          max && [limitMeter(used / max, v.elapsed), h('span.sub', null, limitText(used, max, v.elapsed))]);
       }));
     },
     pace(v) {
@@ -206,7 +208,7 @@
     },
     goals() {
       const goals = state.settings.goals || [];
-      return goals.length > 0 && h('section.card', { id: 'home-goals' }, heading('piggy', 'Savings goals'), list(goals.map(goalRow)));
+      return goals.length > 0 && h('section.card', { id: 'home-goals' }, heading('piggy', 'Savings goals'), list(goals.map(g => goalRow(g))));
     },
     recent(v) {
       const waiting = new Set(arrivals(v));
@@ -348,9 +350,47 @@
       ignored.length > 0 && h('details.card', { id: 'ignored' }, h('summary', null, `Not counted (${ignored.length})`), list(ignored.map(txRow))),
     ];
   }
+  // The pay period as a month grid. Each day shows what you spent; days ahead
+  // show a dot when something is due.
+  function calendar(v) {
+    const mine = (t) => (!state.category || t.category === state.category);
+    const spent = new Map(), due = new Map();
+    for (const t of spentOnly(v.items).filter(mine)) spent.set(t.date, (spent.get(t.date) || 0) + t.value);
+    if (v.current) {
+      for (const u of L.upcoming(state.settings, today(), T.daysBetween(today(), L.shiftPeriod(v.start, 1)))) due.set(u.date, [...(due.get(u.date) || []), u]);
+    }
+    const inside = (d) => d && v.history.some(x => x.date === d);
+    if (!inside(state.day)) state.day = v.current ? today() : [...spent.keys()].sort().pop() || v.start;
+    const offset = (new Date(`${v.start}T00:00:00Z`).getUTCDay() + 6) % 7;
+    const max = Math.max(1, ...spent.values());
+    const short = (n) => n >= 10000 ? `${Math.round(n / 1000)}k` : A.number(Math.round(n));
+    const group = v.items.filter(t => t.date === state.day && ['expense', 'income', 'refund'].includes(t.kind) && mine(t));
+    const ahead = due.get(state.day) || [];
+    return [
+      h('section.card', { id: 'calendar' },
+        h('div.cal', null, ['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(d => h('span.cal-head', { 'aria-hidden': 'true' }, d)),
+          Array.from({ length: offset }, () => h('span')),
+          v.history.map(d => {
+            const n = spent.get(d.date) || 0, dues = due.get(d.date), over = d.over && !state.category;
+            return h(`button.cal-day${over ? '.over' : ''}${d.date === today() ? '.today' : ''}${d.future ? '.future' : ''}`, {
+              'data-day': d.date, 'aria-pressed': String(d.date === state.day), style: { '--t': `${n ? Math.round(10 + n / max * 34) : 0}%` },
+              'aria-label': [`${dayName(d.date)}: ${d.future ? 'still to come' : `${money(n)} spent`}`, over && 'over your daily amount', dues && `${dues.map(u => u.name).join(', ')} due`].filter(Boolean).join(', '),
+              onclick() { state.day = d.date; A.render(); },
+            }, h('b', null, String(Number(d.date.slice(8)))), h('span.private', null, n ? short(n) : ''), dues && h('i.due', { 'aria-hidden': 'true' }));
+          })),
+        h('div.legend', null, v.pot > 0 && !state.category && h('span.cal-key.over', null, 'Over your daily amount'), due.size > 0 && h('span.cal-key.due', null, 'Payment due'))),
+      h('section.day-group', { id: 'day' }, h('h3', null, h('span', null, dayName(state.day)), group.length > 0 && amount(sum(spentOnly(group)))),
+        h('div.card', null, group.length || ahead.length ? list([
+          ...group.map(txRow),
+          ...ahead.map(u => row({ lead: logo(u.name, h('span.badge', { style: { '--ch': '265' } }, icon('calendar'))), title: u.name, sub: 'Due, already set aside', end: amount(u.amount) })),
+        ]) : h('p.sub', null, state.day > today() ? 'Nothing due.' : 'Nothing spent.'))),
+    ];
+  }
+
   function activity() {
     const v = view();
-    const results = h('div', { id: 'results' }, activityList(v));
+    const grid = state.listView === 'calendar';
+    const results = h('div', { id: 'results' }, grid ? calendar(v) : activityList(v));
     const search = h('input', { type: 'search', id: 'search', placeholder: 'Shop, note or amount', 'aria-label': 'Search all transactions', value: state.query,
       oninput() { state.query = search.value; results.replaceChildren(...activityList(v).filter(Boolean)); } });
     const used = new Map();
@@ -358,10 +398,12 @@
     if (state.category) used.set(state.category, Infinity);
     const chip = (text, on, onclick, id) => h('button.chip', { 'aria-pressed': String(on), 'data-id': id, onclick }, text);
     return {
-      head: [title('Activity'), periodNav(v), h('label.search', null, icon('search'), search)],
+      head: [title('Activity'), periodNav(v),
+        segmented([['list', 'List'], ['calendar', 'Calendar']], state.listView, (id) => { Object.assign(state, { listView: id, day: null, query: '' }); A.render(); }, 'Show as'),
+        !grid && h('label.search', null, icon('search'), search)],
       body: [
         h('div.chips', { role: 'group', 'aria-label': 'Filter' },
-          state.day && chip([dayName(state.day), icon('x')], true, () => { state.day = null; A.render(); }, 'day'),
+          !grid && state.day && chip([dayName(state.day), icon('x')], true, () => { state.day = null; A.render(); }, 'day'),
           chip('All', !state.category, () => { state.category = null; A.render(); }, 'all'),
           [...used].sort((a, b) => b[1] - a[1]).map(([id]) => chip(category(id).name, state.category === id,
             () => { state.category = state.category === id ? null : id; A.render(); }, id))),
@@ -411,18 +453,98 @@
       h('div.legend', null, h('span.key.mine', null, 'This period'), hasPast && h('span.key.past', null, 'Last period'), pot && h('span.key.pot', null, 'All you have')));
   }
 
-  function calendar(v) {
-    const offset = (new Date(`${v.start}T00:00:00Z`).getUTCDay() + 6) % 7;
-    const max = Math.max(1, ...v.history.map(d => d.spent));
-    return h('section.card', { id: 'calendar' }, heading('calendar', 'Day by day'),
-      h('div.cal', null, ['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(d => h('span.cal-head', { 'aria-hidden': 'true' }, d)),
-        Array.from({ length: offset }, () => h('span')),
-        v.history.map(d => h(`button.cal-day${d.over ? '.over' : ''}${d.date === today() ? '.today' : ''}`, {
-          disabled: d.future, style: { '--t': `${d.future || d.spent <= 0 ? 0 : Math.round(12 + d.spent / max * 46)}%` },
-          'aria-label': `${dayName(d.date)}: ${money(Math.max(0, d.spent))}${d.over ? ', over' : ''}`,
-          onclick: () => A.show('activity', { day: d.date }),
-        }, String(Number(d.date.slice(8)))))),
-      h('p.sub', null, v.pot > 0 ? 'Stronger colour means more spent. A ring marks a day over its amount.' : 'Stronger colour means more spent.'));
+  // Salary on the left, everywhere it goes on the right, each band as thick as its share.
+  const FLOW = { savings: ['Savings', 'piggy', 155], rest: ['Everything else', 'other', null], unlogged: ['Spent, not logged', 'eyeoff', null], left: ['Left to spend', 'wallet', null] };
+  function moneyFlow(v) {
+    const f = T.flow(v.items, state.settings, v.start);
+    if (f.total <= 0 || !f.lines.length || (!v.current && !v.items.length)) return null;
+    const ROW = 50, W = 100, tall = Math.max(150, f.lines.length * 26);
+    const H = Math.max(tall, f.lines.length * ROW);
+    // Bands keep a 2px gap on the left; on the right each sits in the middle of its row.
+    const gap = 2, scale = (tall - gap * (f.lines.length - 1)) / f.total;
+    const thick = (x) => Math.max(1.5, x.value * scale);
+    const slots = f.lines.map(x => Math.max(ROW, thick(x) + 10)), height = Math.max(H, slots.reduce((p, n) => p + n, 0));
+    let from = (height - f.lines.reduce((p, x) => p + thick(x) + gap, -gap)) / 2, to = 0;
+    const bands = [], ends = [];
+    const chart = svg('svg', { viewBox: `0 0 ${W} ${height}`, preserveAspectRatio: 'none', class: 'flow-art', 'aria-hidden': 'true' });
+    chart.style.height = `${height}px`;
+    const rows = f.lines.map((x, i) => {
+      const c = x.category ? category(x.category) : null;
+      const [label, ic, hue] = c ? [c.name, c.icon, c.hue] : FLOW[x.id];
+      const name = x.id === 'left' && !v.current ? 'Not spent' : label;
+      const t = thick(x), y1 = to + (slots[i] - t) / 2, look = `band ${x.id}`;
+      const band = svg('path', { class: look, d: `M4 ${from} C52 ${from} 48 ${y1} 95 ${y1} L95 ${y1 + t} C48 ${y1 + t} 52 ${from + t} 4 ${from + t} Z` });
+      const parts = [svg('rect', { class: `end ${x.id}`, x: 0, y: from, width: 4, height: t }), svg('rect', { class: `end ${x.id}`, x: 96, y: y1, width: 4, height: t })];
+      for (const n of [band, ...parts]) if (hue !== null) n.style.setProperty('--ch', String(hue));
+      bands.push(band); ends.push(...parts);
+      from += t + gap; to += slots[i];
+      const share = x.value / f.total * 100;
+      const go = c && !L.FIXED.some(([id]) => id === c.id) ? () => A.show('activity', { category: c.id, listView: 'list' })
+        : x.id === 'savings' ? () => A.show('plan', { planTab: 'goals' }) : c ? () => A.show('plan', { planTab: ['loans', 'subs'].includes(c.id) ? 'bills' : 'money' }) : null;
+      const light = (on) => () => { chart.classList.toggle('picking', on); band.classList.toggle('on', on); };
+      return h(go ? 'button.flow-row' : 'div.flow-row', { 'data-id': x.id, style: { height: `${slots[i]}px` }, onclick: go,
+        onpointerenter: light(true), onpointerleave: light(false), onfocus: light(true), onblur: light(false) },
+      icon(ic), h('span.row-main', null, h('span.flow-name', null, name), h('span.flow-value', null, amount(Math.round(x.value)), h('span.sub', null, `${share < 1 ? '<1' : Math.round(share)}%`))));
+    });
+    chart.append(...bands, ...ends);
+    return h('section.card', { id: 'flow' }, heading('layers', 'Money flow'),
+      h('p.flow-from', null, h('span', null, f.salary ? 'Salary' : 'Spent'), amount(f.salary || f.total)),
+      f.over > 0 && h('p.worse.private', null, `${wholeUp(f.over)} more went out than your salary.`),
+      h('div.flow', null, chart, h('div.flow-rows', null, rows)),
+      v.current && f.salary > 0 && h('p.sub', null, 'Savings, debts and bills count in full, even if they haven’t been paid yet.'),
+      !f.salary && more('Add your salary to see all of it', () => A.sheets.income()));
+  }
+
+  // What you owe, falling to zero. Drag across it to read any month.
+  function debtChart(debts) {
+    const points = T.debtLine(debts, today(), state.settings.payday);
+    if (points.length < 3 || points[0].left <= 0) return null;
+    const W = 320, H = 96, n = points.length, top = points[0].left;
+    const px = (i) => i / (n - 1) * W, py = (y) => H - y / top * (H - 6);
+    const path = points.map((p, i) => `${i ? `L${px(i).toFixed(1)} ` : 'M0 '}${py(p.left).toFixed(1)}`).join(' ');
+    const dot = svg('circle', { class: 'dot', r: 4.5, cx: 0, cy: py(top) });
+    const cursor = svg('line', { class: 'cursor', y1: 0, y2: H, x1: -9, x2: -9 });
+    const chart = svg('svg', { viewBox: `0 0 ${W} ${H}`, class: 'line-chart', role: 'img', 'aria-label': `What you owe falls from ${money(top)} now to zero in ${monthYear(points[n - 1].date)}.` },
+      svg('path', { class: 'fall', d: `${path} L${W} ${H} L0 ${H} Z` }), svg('path', { class: 'mine', d: path }), svg('line', { class: 'axis', x1: 0, x2: W, y1: H, y2: H }), cursor, dot);
+    const caption = h('p.chart-caption.private');
+    const at = (i) => { dot.setAttribute('cx', px(i)); dot.setAttribute('cy', py(points[i].left)); };
+    const rest = () => { cursor.style.opacity = 0; at(0); caption.textContent = 'Drag along the line to see any month.'; };
+    const read = (ev) => {
+      const b = chart.getBoundingClientRect(), i = Math.max(0, Math.min(n - 1, Math.round((ev.clientX - b.left) / b.width * (n - 1))));
+      cursor.style.opacity = 1; cursor.setAttribute('x1', px(i)); cursor.setAttribute('x2', px(i)); at(i);
+      caption.textContent = i ? `${shortDate(points[i].date)} ${points[i].date.slice(0, 4)}: ${points[i].left ? `${money(points[i].left)} left` : 'debt-free'}` : `${money(top)} to go`;
+    };
+    chart.addEventListener('pointerdown', (ev) => { chart.setPointerCapture(ev.pointerId); read(ev); });
+    chart.addEventListener('pointermove', (ev) => { if (ev.pointerType === 'mouse' || ev.buttons) read(ev); });
+    for (const e of ['pointerup', 'pointercancel', 'pointerleave']) chart.addEventListener(e, rest);
+    rest();
+    // The next one to end, and what that gives back every month.
+    const next = debts.filter(d => d.every === 'month').map(d => ({ d, end: L.debtStatus(d, today()).end, left: L.debtStatus(d, today()).left })).filter(x => x.left).sort((a, b) => a.end.localeCompare(b.end))[0];
+    return h('div.debt-chart', { id: 'debt-chart' }, caption, chart, h('div.ends', null, h('span', null, 'Now'), h('span', null, monthYear(points[n - 1].date))),
+      next && h('p.sub.private', null, `${next.d.name} ends in ${monthYear(next.end)}. That frees up ${money(next.d.amount)} a month.`));
+  }
+
+  // Saved so far (solid), where that rate leads (dashed), and the target.
+  const GOAL = { ok: ['On track', 'check'], risk: ['At risk', 'alert'], missed: ['Date passed', 'alert'], done: ['Reached', 'check'] };
+  const goalChip = (p) => GOAL[p.status] && h(`span.status.${p.status}`, null, icon(GOAL[p.status][1]), GOAL[p.status][0]);
+  function goalChart(goal, p) {
+    if (p.status === 'done' || p.status === 'missed') return null;
+    const W = 320, H = 84, last = p.end && p.end > goal.by ? p.end : goal.by, span = Math.max(1, T.daysBetween(p.since, last));
+    // A finish date years away would squash everything else flat.
+    const far = T.daysBetween(p.since, last) > T.daysBetween(p.since, goal.by) * 3, width = far ? T.daysBetween(p.since, goal.by) * 1.4 : span;
+    const px = (d) => Math.min(W, T.daysBetween(p.since, d) / width * W), py = (y) => H - Math.min(1, y / goal.target) * (H - 8);
+    let d = `M0 ${py(p.steps[0].saved).toFixed(1)}`;
+    for (const s of p.steps.slice(1)) d += ` H${px(s.date).toFixed(1)} V${py(s.saved).toFixed(1)}`;
+    d += ` H${px(today()).toFixed(1)}`;
+    const late = p.end ? Math.round(T.daysBetween(goal.by, p.end) / 30.4) : null;
+    const words = p.status === 'new' ? `Put its share aside each payday and you’ll be there by ${monthYear(goal.by)}.`
+      : !p.end ? (p.saved > (goal.saved || 0) ? 'At this pace it would take decades.' : 'Nothing saved since you set this. Tap “I saved it” each time you move money.')
+        : p.end > goal.by ? `At this pace you’ll get there in ${monthYear(p.end)}${late ? `, ${plural(late, 'month')} late` : ', just late'}.` : `At this pace you’ll get there in ${monthYear(p.end)}.`;
+    const chart = svg('svg', { viewBox: `0 0 ${W} ${H}`, class: 'line-chart goal-art', role: 'img', 'aria-label': `${goal.name}: ${money(p.saved)} saved of ${money(goal.target)}. ${words}` },
+      svg('line', { class: 'aim', x1: 0, x2: W, y1: 8, y2: 8 }), svg('line', { class: 'by', x1: px(goal.by), x2: px(goal.by), y1: 8, y2: H }), svg('line', { class: 'axis', x1: 0, x2: W, y1: H, y2: H }));
+    if (p.end && !far) chart.append(svg('line', { class: `ahead ${p.status}`, x1: px(today()), y1: py(p.saved), x2: px(p.end), y2: 8 }));
+    chart.append(svg('path', { class: 'mine', d }), svg('circle', { class: 'dot', r: 4, cx: px(today()), cy: py(p.saved) }));
+    return h('div.goal-chart', null, chart, h('div.ends', null, h('span', null, monthYear(p.since)), h('span', null, `Needed by ${monthYear(goal.by)}`)), h('p.sub', null, words));
   }
 
   // What the last few pay periods say.
@@ -474,13 +596,13 @@
           h('div', null, h('dt', null, 'A day'), h('dd', null, amount(Math.round(total / elapsed.length)))),
           h('div', null, h('dt', null, 'Biggest'), h('dd', null, biggest ? amount(Math.round(biggest.value)) : '–')),
           h('div', null, h('dt', null, 'No-spend days'), h('dd', null, String(elapsed.filter(d => d.spent <= 0 && d.date >= v.firstEntry).length)))),
+        moneyFlow(v),
         paceChart(v),
         trends(v),
         byCat.length > 0 && h('section.card', { id: 'cats' }, heading('layers', 'Where it goes'), list(byCat.map(({ c, value, diff }) => row({
           lead: badge(c), title: c.name, sub: `${Math.round(value / total * 100)}%${anyBefore && Math.abs(diff) >= 1 ? ` · ${diff > 0 ? '▲' : '▼'} ${whole(Math.abs(diff))}` : ''}`,
           end: amount(value), onclick: () => A.show('activity', { category: c.id }), extra: meter(value / byCat[0].value),
         })))),
-        calendar(v),
         shops.length > 0 && h('section.card', { id: 'shops' }, heading('star', 'Top shops'), list(shops.map(x => row({
           lead: mark(x.name, x.category), title: calm(x.name), sub: plural(x.count, 'visit'), end: amount(x.total), onclick: () => A.show('activity', { query: x.name }),
         })))),
@@ -494,22 +616,26 @@
   }
 
   // ── Plan ───────────────────────────────────────────────────
+  const limitText = (used, max, day) => used > max ? h('span.private.worse', null, `Over by ${wholeUp(used - max)}`)
+    : tooFast(used / max, day) ? h('span.private.careful', null, `${whole(max - used)} left, going too fast`)
+      : h('span.private', null, `${whole(max - used)} left`);
   function limitRows(v, skip = []) {
     return Object.entries(state.settings.limits || {}).filter(([id]) => category(id).id === id && !skip.includes(id)).map(([id, max]) => {
       const c = category(id), used = sum(spentOnly(v.items).filter(t => t.category === id));
-      return row({ lead: badge(c), title: c.name, sub: h('span.private', null, used > max ? `Over by ${wholeUp(used - max)}` : `${whole(max - used)} left`),
-        end: h('span.amt', null, `${A.number(Math.round(used))} / ${A.number(max)}`), onclick: () => A.sheets.limit(id), extra: meter(used / max, used > max) });
+      return row({ lead: badge(c), title: c.name, sub: limitText(used, max, v.elapsed),
+        end: h('span.amt', null, `${A.number(Math.round(used))} / ${A.number(max)}`), onclick: () => A.sheets.limit(id), extra: limitMeter(used / max, v.elapsed) });
     });
   }
-  function goalRow(goal) {
+  function goalRow(goal, full) {
     const start = A.periodOf(today()), end = L.shiftPeriod(start, 1);
+    const p = T.goalPace(goal, today(), state.settings.payday);
     const saved = L.goalSaved(goal), aside = L.goalAside(goal, start);
     const here = (goal.deposits || []).filter(d => d.date >= start && d.date < end).reduce((a, d) => a + d.amount, 0);
     return row({
       lead: h('span.badge', { style: { '--ch': '155' } }, icon(saved >= goal.target ? 'check' : 'target')), title: goal.name,
-      sub: saved >= goal.target ? 'Reached' : goal.by < today() ? 'Date passed. Set a new one.' : `by ${monthYear(goal.by)}`,
+      sub: saved >= goal.target ? 'Reached' : goal.by < today() ? 'Date passed. Set a new one.' : [`by ${monthYear(goal.by)} `, goalChip(p)],
       end: h('span.amt', null, `${A.number(Math.floor(saved))} / ${A.number(goal.target)}`), onclick: () => A.sheets.item('goal', goal),
-      extra: [meter(saved / goal.target), aside > 0 && h('div.goal-line', null, h('span.sub.private', null, here >= aside ? `${money(here)} saved this period` : `${money(aside - here)} set aside this period`),
+      extra: [full && goalChart(goal, p) || meter(saved / goal.target), aside > 0 && h('div.goal-line', null, h('span.sub.private', null, here >= aside ? `${money(here)} saved this period` : `${money(aside - here)} set aside this period`),
         here < aside && h('button.chip', { async onclick() {
           const deposits = [...(goal.deposits || []), { date: today(), amount: aside - here }];
           try { await A.save({ goals: state.settings.goals.map(g => g.id === goal.id ? Object.assign({}, g, { deposits }) : g) }); A.confetti(); toast('Nicely done'); } catch (e) { toast(e.message); }
@@ -556,6 +682,7 @@
         HOME.upcoming(v, 12),
         h('section.card', { id: 'debts' }, heading('loans', 'Debts & instalments'),
           h('p.sub.private', null, !debts.length ? 'Loans, Tabby or Tamara, and card instalments.' : owed ? `${money(owed)} left to pay. Debt-free after ${monthYear(lastEnd)}.` : 'Everything is paid off.'),
+          debtChart(s.debts || []),
           list(debts.map(({ d, x }) => row({
             lead: logo(`${d.match} ${d.name}`, badge(d.type === 'cardbill' ? { icon: 'card', hue: 15 } : category('loans'))), title: d.name,
             onclick: () => d.type === 'cardbill' ? A.sheets.money() : A.sheets.item('debt', d),
@@ -572,8 +699,8 @@
           add('Add subscription', () => A.sheets.item('sub'), 'add-sub')),
       ], goals: [
         h('section.card', { id: 'goals' }, heading('piggy', 'Savings goals'), !(s.goals || []).length && h('p.sub', null, 'A trip, an emergency fund, anything with a target and a date.'),
-          list((s.goals || []).map(goalRow)), add('Add savings goal', () => A.sheets.item('goal'), 'add-goal')),
-        h('section.card', { id: 'limits' }, heading('gauge', 'Limits'), h('p.sub', null, 'A cap on one category each pay period.'), list(limitRows(v)), add('Add limit', () => A.sheets.limit(), 'add-limit')),
+          list((s.goals || []).map(g => goalRow(g, true))), add('Add savings goal', () => A.sheets.item('goal'), 'add-goal')),
+        h('section.card', { id: 'limits' }, heading('gauge', 'Limits'), h('p.sub', null, 'A cap on one category each pay period. The small mark on each bar is where today falls.'), list(limitRows(v)), add('Add limit', () => A.sheets.limit(), 'add-limit')),
       ] }[state.planTab],
     };
   }

@@ -99,4 +99,48 @@ test('recap of a finished pay period', () => {
   assert.strictEqual(T.recap(items.slice(1), { salary: 3000, payday: 20 }, S), null);
 });
 
+test('flow: every dirham of the salary is on one line', () => {
+  const settings = { payday: 20, salary: 10000, savings: 1000, fixed: { bills: 500 }, debts: [{ amount: 2000, every: 'month', next: '2026-12-21', count: 5 }] };
+  const items = [buy(S, 300, 'A', 'dining'), buy(S, 700, 'B', 'bills'), buy(S, 100, 'C', 'fun'), { ...buy(S, 40, 'C', 'fun'), kind: 'refund' }];
+  const f = T.flow(items, settings, S);
+  assert.deepStrictEqual(f.lines.map(x => [x.id, x.value]), [['savings', 1000], ['loans', 2000], ['bills', 700], ['dining', 300], ['fun', 60], ['left', 5940]]);
+  assert.strictEqual(f.lines.at(-1).value, L.today(items, settings, '2026-12-25').leftInPeriod);     // the same as Home
+  const many = ['dining', 'fun', 'groceries', 'transport', 'shopping', 'travel', 'health', 'home', 'cash', 'other'].map((c, n) => buy(S, 100 - n, 'x', c));
+  const g = T.flow(many, settings, S);
+  assert.ok(g.lines.length <= 9 && g.lines.some(x => x.id === 'rest'));
+  assert.ok(Math.abs(g.lines.reduce((a, x) => a + x.value, 0) - 10000) < 0.01);
+  assert.strictEqual(T.flow([buy(S, 9000, 'x', 'travel')], settings, S).over, 2500);
+  assert.deepStrictEqual(T.flow([buy(S, 90, 'x', 'travel')], { payday: 20 }, S), { salary: 0, total: 90, over: 0, lines: [{ id: 'travel', category: 'travel', value: 90 }] });
+});
+
+test('flow: money gone before you logged it has its own line', () => {
+  const settings = { payday: 20, salary: 10000, calib: { period: S, at: `${S}T09:00:00Z`, date: S, balance: 4000 } };
+  const f = T.flow([], settings, S);
+  assert.deepStrictEqual(f.lines.map(x => [x.id, x.value]), [['unlogged', 6000], ['left', 4000]]);
+  const items = [buy('2026-12-22', 500, 'A', 'dining')];
+  assert.strictEqual(T.flow(items, settings, S).lines.at(-1).value, L.today(items, settings, '2026-12-25').leftInPeriod);
+});
+
+test('goal pace: judged on what you really put in', () => {
+  const goal = (deposits, more) => Object.assign({ target: 6000, saved: 0, by: '2027-05-19', since: '2026-12-20', deposits }, more);   // five pay periods
+  const put = (date, amount) => ({ date, amount });
+  assert.strictEqual(T.goalPace(goal([]), '2027-01-05', 20).status, 'new');
+  assert.strictEqual(T.goalPace(goal([]), '2027-02-05', 20).status, 'risk');
+  const ok = T.goalPace(goal([put('2026-12-22', 1200), put('2027-01-22', 1200)]), '2027-02-05', 20);
+  assert.deepStrictEqual([ok.status, ok.end], ['ok', '2027-04-20']);
+  const slow = T.goalPace(goal([put('2026-12-22', 600), put('2027-01-22', 600)]), '2027-02-05', 20);
+  assert.deepStrictEqual([slow.status, slow.end], ['risk', '2027-09-20']);
+  assert.strictEqual(T.goalPace(goal([put('2026-12-22', 1200)]), '2027-01-25', 20).status, 'ok');              // this period's share isn't late yet
+  assert.strictEqual(T.goalPace(goal([put('2026-12-22', 6000)]), '2027-01-25', 20).status, 'done');
+  assert.strictEqual(T.goalPace(goal([put('2026-12-22', 10)]), '2027-06-01', 20).status, 'missed');
+  assert.strictEqual(T.goalPace(goal([], { since: undefined }), '2027-01-05', 20).status, 'new');
+});
+
+test('debt line: falls to zero as payments are made', () => {
+  const debts = [{ amount: 100, every: 'month', next: '2027-01-21', count: 2 }, { amount: 50, every: 'month', next: '2026-12-21', count: 4 }];
+  assert.deepStrictEqual(T.debtLine(debts, '2027-01-05', 20), [{ date: '2027-01-05', left: 350 }, { date: '2027-01-19', left: 350 },
+    { date: '2027-02-19', left: 200 }, { date: '2027-03-19', left: 50 }, { date: '2027-03-21', left: 0 }]);
+  assert.deepStrictEqual(T.debtLine([], '2027-01-05', 20), [{ date: '2027-01-05', left: 0 }]);
+});
+
 console.log(`\n${passed} passed${process.exitCode ? ', some FAILED' : ''}`);

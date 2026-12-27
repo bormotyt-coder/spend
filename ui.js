@@ -12,7 +12,7 @@ window.App = (function () {
   const state = {
     ready: false, rows: [], settings: Object.assign({}, S.DEFAULTS, window.SpendLook.current),
     tab: 'home', period: null, category: null, day: null, query: '', notice: '',
-    fresh: new Set(), shown: null, planTab: 'money',
+    fresh: new Set(), shown: null, planTab: 'money', listView: 'list',
   };
 
   // ── DOM ────────────────────────────────────────────────────
@@ -157,6 +157,13 @@ window.App = (function () {
   // ── Small pieces ───────────────────────────────────────────
   const meter = (share, over) => h('span.meter', null,
     h(`span.meter-fill${over ? '.over' : ''}`, { style: { width: `${Math.max(0, Math.min(1, share || 0)) * 100}%` } }));
+  // A limit's bar: green, amber when it's going faster than the days, red when
+  // it's gone. `day` (0 to 1) puts a tick where you'd be if you spent evenly.
+  // Nothing under a quarter counts as fast, or one lunch on payday would set it off.
+  const tooFast = (share, day) => day !== null && share <= 1 && share > Math.max(0.25, day + 0.05);
+  const limitMeter = (share, day) => h('span.meter.limit', null,
+    h(`span.meter-fill${share > 1 ? '.over' : tooFast(share, day) ? '.fast' : '.fine'}`, { style: { width: `${Math.max(0, Math.min(1, share)) * 100}%` } }),
+    day !== null && h('i.tick', { style: { left: `${Math.min(1, day) * 100}%` }, 'aria-hidden': 'true' }));
   function segmented(options, value, onPick, label) {
     const box = h('div.segmented', { role: 'group', 'aria-label': label });
     for (const [id, text] of options) {
@@ -261,6 +268,6 @@ window.App = (function () {
   return {
     P, L, S, T: window.SpendStats, state, h, svg, icon, localDate, today, periodOf, shortDate, monthYear, periodName, weekday, dayName, atNoon,
     number, money, whole, wholeUp, amount, amountFrom, optionalAmount, sum, categories, category, badge, transactions, lastText, ago,
-    logo, heading, meter, segmented, field, input, moneyInput, toast, sheet, countUp, burst, confetti, calm, MONTHS,
+    logo, heading, meter, limitMeter, tooFast, segmented, field, input, moneyInput, toast, sheet, countUp, burst, confetti, calm, MONTHS,
   };
 })();

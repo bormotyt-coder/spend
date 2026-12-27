@@ -29,6 +29,13 @@
       if (manual) mine.dataset.manual = '1';
       const done = () => { try { localStorage.setItem('spend_setup', '1'); } catch { /* storage off */ } document.body.append(document.getElementById('toast')); mine.close(); };
 
+      // Each kind of instalment gets the same step. No dates: all are counted on statement day.
+      const plans = (kind, title, about) => {
+        const rows = A.sheets.planRows(kind);
+        const day = A.L.ordinal(state.settings.cardDay || 21);
+        return { title, body: [h('p', null, `${about} Enter what’s still to pay. Each is counted on the ${day}.`), rows.nodes], read: () => rows.read() };
+      };
+
       const STEPS = [
         () => ({
           title: 'Know what you can spend today.',
@@ -51,21 +58,19 @@
           body: [field('Monthly salary', moneyInput('salary', state.settings.salary)),
             h('div.pair', null, field('Payday', input('payday', { type: 'number', inputmode: 'numeric', min: 1, max: 28, value: String(state.settings.payday) })),
               field('Currency', input('currency', { maxlength: 3, autocapitalize: 'characters', value: state.settings.currency }))),
-            field('Save each month', moneyInput('savings', state.settings.savings)),
-            h('div.pair', null, field('Utilities & phone', moneyInput('bills', (state.settings.fixed || {}).bills)), field('Money home', moneyInput('family', (state.settings.fixed || {}).family)))],
+            field('Save each month', moneyInput('savings', state.settings.savings))],
           read: (e) => A.sheets.readIncome(e),
         }),
         () => {
           const form = A.sheets.moneyForm();
           return { title: 'Where do you stand today?', body: form.nodes, read: (e) => form.read(e) };
         },
+        () => plans('loan', 'Any bank loans?', 'Car or personal loans with a fixed monthly payment.'),
+        () => plans('card', 'Any card instalments?', 'Purchases your card split into monthly payments.'),
+        () => plans('bnpl', 'Tabby or Tamara?', 'Anything you’re still paying off in parts.'),
         () => {
-          const rows = A.sheets.planRows('card');
-          return { title: 'Any card instalments?', body: [h('p', null, 'Purchases your card split into monthly payments.'), rows.nodes], read: () => rows.read() };
-        },
-        () => {
-          const rows = A.sheets.planRows('bnpl');
-          return { title: 'Tabby or Tamara?', body: [h('p', null, 'Anything you’re still paying off in parts.'), rows.nodes], read: () => rows.read() };
+          const rows = A.sheets.subRows();
+          return { title: 'What do you subscribe to?', body: [h('p', null, 'Tap the ones you pay for, then add what each costs.'), rows.nodes], read: () => rows.read() };
         },
         () => {
           let tone = null;
@@ -91,6 +96,7 @@
             step > 0 && h('button.on-hero.ghost', { onclick() { step--; draw(true); } }, 'Back'), step === 0 && h('button.on-hero.ghost', { id: 'setup-skip', onclick: done }, 'Skip setup')));
         box.querySelector('#setup-next').type = 'submit';
         mine.scrollTop = 0;
+        mine.classList.remove('scrolled');
         box.onsubmit = async (ev) => {
           ev.preventDefault();
           const changes = s.read ? s.read(box.elements) : {};
@@ -102,6 +108,7 @@
           } catch (e) { err.textContent = e.message; }
         };
       }
+      mine.addEventListener('scroll', () => mine.classList.toggle('scrolled', mine.scrollTop > 8), { passive: true });
       draw();
       dlg = mine;
       document.body.append(mine);

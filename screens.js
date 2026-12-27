@@ -149,7 +149,7 @@
       const s = state.settings, b = L.balances(v.all, s);
       if (!b.debit && !b.card) {
         return !s.dismissedMoney && h('section.card.prompt', { id: 'money-prompt' }, heading('sparkles', 'Make your number real'),
-          h('p', null, 'Add what’s in your accounts, your card instalments and any Tabby or Tamara plans.'),
+          h('p', null, 'Add what’s in your accounts, your loans and instalments, and what you subscribe to.'),
           h('div.pair', null, h('button.primary', { id: 'money-add', onclick: () => A.setup.start(3, true) }, 'Add them'),
             h('button.quiet', { onclick: () => A.save({ dismissedMoney: true }).catch(e => toast(e.message)) }, 'Not now')));
       }

@@ -46,7 +46,7 @@ const LIST = [
   ['Anghami', 'anghami', 'arc', 'anghami', '7b2ff7'],
   ['OSN', '\\bosn\\b', 'text', 'OSN', '5b2a86'],
   ['Amazon', 'amazon|\\bamzn\\b|prime\\s*video', 'arc', 'amazon', '232f3e'],
-  ['Noon', '\\bnoon\\b(?!\\s*o)', 'text', 'noon', 'feee00'],
+  ['Noon', '\\bnoon\\b(?!\\s*on\\b)', 'text', 'noon', 'feee00'],
   ['Namshi', 'namshi', 'text', 'N', '111111'],
   ['Shein', 'shein', 'arc', 'shein', '111111'],
   ['Temu', '\\btemu\\b', 'arc', 'temu', 'fb7701'],

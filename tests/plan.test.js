@@ -214,4 +214,27 @@ test('a card payment reported by both accounts comes off balances once', () => {
   assert.deepStrictEqual([b.debit.value, b.card.value], [4000, 500]);
 });
 
+test('statement day: the next one, and ordinals', () => {
+  assert.strictEqual(L.nextDay(21, '2026-12-27'), '2027-01-21');
+  assert.strictEqual(L.nextDay(21, '2027-01-21'), '2027-01-21');
+  assert.strictEqual(L.nextDay(31, '2027-02-01'), '2027-02-28');
+  assert.deepStrictEqual([1, 2, 3, 11, 14, 21, 22, 31].map(L.ordinal), ['1st', '2nd', '3rd', '11th', '14th', '21st', '22nd', '31st']);
+});
+
+test('instalments: this period’s payment is set aside, paid or not', () => {
+  const paid = L.monthly(4, 21, '2026-12-27', 20), due = L.monthly(4, 21, '2026-12-20', 20);
+  assert.deepStrictEqual(paid, { next: '2026-12-21', count: 5 });
+  assert.deepStrictEqual(due, { next: '2026-12-21', count: 4 });
+  const debt = Object.assign({ id: 'x', amount: 439, every: 'month' }, paid);
+  assert.strictEqual(L.asides({ payday: 20, debts: [debt] }, START).loans, 439);
+  assert.deepStrictEqual([L.debtStatus(debt, '2026-12-27').left, L.debtStatus(debt, '2026-12-27').end], [4, '2027-04-21']);
+});
+
+test('a two-letter bill matches only as a word, and may vary', () => {
+  const s = { debts: [], subs: [{ match: 'du', amount: 400, varies: true }, { match: 'netflix', amount: 50 }] };
+  assert.strictEqual(L.matchCommitment(s, 'Apple Pay at DU DUBAI', 368.15), 'subs');
+  assert.strictEqual(L.matchCommitment(s, 'Parking in DUBAI', 400), null);
+  assert.strictEqual(L.matchCommitment(s, 'NETFLIX.COM', 60), null);
+});
+
 console.log(`\n${passed} passed${process.exitCode ? ', some FAILED' : ''}`);

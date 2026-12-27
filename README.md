@@ -22,18 +22,20 @@ A spending tracker for iPhone, fed by bank text messages.
 - Reserved money (savings, debts, subscriptions, utilities, money home, goals)
   doesn't touch the daily number unless a charge exceeds it.
 - Debt payments are assumed paid once their date passes.
+- Instalments need no date: each is counted on statement day (the 21st by
+  default), once in every pay period, including the current one.
 - Credit card purchases count when made; paying the card bill is ignored.
 - Default currency AED. USD is converted at the peg (3.6725).
 
 ## Balances
 
-Give your debit balance, what you owe on the card and its due date (setup, or
-Plan → Accounts).
+Give your debit balance, what you owe on the card and the day your statement
+arrives (setup, or Plan → Accounts).
 
 - For that pay period, the daily number uses the **lower** of your salary plan
   and what the account can actually cover.
-- The card bill is set aside by its due date. Card purchases already logged are
-  not set aside a second time.
+- The card bill is set aside on the next statement day. Card purchases already
+  logged are not set aside a second time.
 - The balances shown afterwards are estimates from your texts and entries. Type
   them in again to correct them.
 

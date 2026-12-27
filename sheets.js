@@ -220,7 +220,10 @@
     const payday = Number(e.payday.value);
     if (!currencyOk(currency)) return 'Currency is a 3-letter code, like AED.';
     if (!Number.isInteger(payday) || payday < 1 || payday > 28) return 'Payday is a day from 1 to 28.';
-    const [salary, savings, bills, family] = ['salary', 'savings', 'bills', 'family'].map(n => optionalAmount(e[n].value, currency));
+    // Setup doesn't ask for the two monthly bills; what's stored stays.
+    const fixed = state.settings.fixed || {};
+    const read = (name, keep) => e.namedItem(name) ? optionalAmount(e.namedItem(name).value, currency) : keep;
+    const [salary, savings, bills, family] = [read('salary'), read('savings'), read('bills', fixed.bills || 0), read('family', fixed.family || 0)];
     if ([salary, savings, bills, family].includes(null)) return 'Amounts must be numbers.';
     return { currency, payday, salary: salary || null, savings, fixed: { bills, family } };
   }
@@ -237,7 +240,7 @@
   function item(kind, existing, preset = {}) {
     const s = state.settings;
     const x = existing || preset;
-    let body, shown = null;
+    let body, shown = null, picked = null;
     if (kind === 'goal') {
       body = [
         field('Name', input('name', { value: x.name || '', maxlength: 40, placeholder: 'Trip, emergency fund…' })),
@@ -246,22 +249,24 @@
         existing && field('Put in more now', moneyInput('add', null)),
       ];
     } else {
-      let next = x.next || '', count = x.count || '';
-      if (kind === 'debt' && existing) {
-        // Show the schedule from this pay period on, not from the day it was entered.
-        const left = L.occurrences(existing, A.periodOf(today()), '9999-12-31');
-        next = left[0] || next; count = left.length || count;
-      }
-      shown = { next, count: String(count) };
       const debt = kind === 'debt';
+      // Instalments need no date: they're all paid on statement day.
+      const left = debt && existing ? L.occurrences(existing, today(), '9999-12-31').length : '';
+      shown = { count: String(left) };
       body = [
+        !debt && !existing && picker((common, ev) => {
+          const f = ev.currentTarget.closest('form').elements;
+          f.namedItem('name').value = common[0];
+          f.namedItem('match').value = common[1];
+          picked = common;
+        }),
         field('Name', input('name', { value: x.name || '', maxlength: 40, placeholder: debt ? 'Car loan, Tabby…' : 'Netflix, gym…' })),
         debt && field('Type', select('type', [['loan', 'Bank loan'], ['bnpl', 'Buy now, pay later'], ['card', 'Card instalment']], x.type)),
-        h('div.pair', null, field(debt ? 'Each payment' : 'Price', moneyInput('amount', x.amount)),
-          field('How often', select('every', [['month', 'Monthly'], debt ? ['2weeks', 'Every 2 weeks'] : ['year', 'Yearly']], x.every))),
-        h('div.pair', null, field(debt ? 'Next payment' : 'A renewal date', input('next', { type: 'date', value: next })),
-          debt && field('Payments left', input('count', { type: 'number', inputmode: 'numeric', min: 1, max: 480, value: String(count) }))),
-        debt && h('p.sub', null, "Count the payment on that date. If this pay period's payment already left your account, enter its date so it stays set aside."),
+        h('div.pair', null, field(debt ? 'Each month' : 'Price', moneyInput('amount', x.amount)),
+          debt ? field('Months left', input('count', { type: 'number', inputmode: 'numeric', min: 1, max: 480, value: shown.count }))
+            : field('How often', select('every', [['month', 'Monthly'], ['year', 'Yearly']], x.every))),
+        !debt && field('A renewal date', input('next', { type: 'date', value: x.next || '' })),
+        debt && h('p.sub', null, `Months still to pay. Each is counted on the ${L.ordinal(s.cardDay || 21)}.`),
         debt && h('p.sub', null, "For a card instalment, set the original purchase to Ignore if it's in your activity, so it isn't counted twice."),
         field('Word in the bank text', input('match', { value: x.match || '', maxlength: 40, placeholder: 'Uses the name if empty' })),
       ];
@@ -284,14 +289,15 @@
         } else {
           const amount = amountFrom(e.amount.value, s.currency);
           if (amount === null) return 'Enter an amount above zero.';
-          if (!e.next.value) return 'Pick a date.';
-          Object.assign(value, { amount, every: e.every.value, match: e.match.value.trim() });
+          if (kind === 'sub' && !e.next.value) return 'Pick a date.';
+          Object.assign(value, { amount, every: kind === 'debt' ? 'month' : e.every.value, match: e.match.value.trim() });
+          if (picked && picked[1] === value.match) value.varies = !!picked[2];
           if (kind === 'debt') {
             value.type = e.type.value;
             const count = Number(e.count.value);
-            if (!Number.isInteger(count) || count < 1 || count > 480) return 'Payments left is a whole number, 1 to 480.';
+            if (!Number.isInteger(count) || count < 1 || count > 480) return 'Months left is a whole number, 1 to 480.';
             // Keep the original schedule, and its history, unless you changed it.
-            if (!existing || e.next.value !== shown.next || e.count.value !== shown.count) Object.assign(value, { next: e.next.value, count });
+            if (!existing || existing.every !== 'month' || e.count.value !== shown.count) Object.assign(value, schedule(count));
           } else value.next = e.next.value;
         }
         if (!existing && kind !== 'debt') value.since = A.periodOf(today());
@@ -331,7 +337,6 @@
   function moneyForm() {
     const s = state.settings, start = A.periodOf(today());
     const live = L.balances(A.transactions(), s);
-    const bill = (s.debts || []).find(d => d.id === 'card-bill');
     const check = s.calib && s.calib.period === start ? s.calib : null;
     const balance = (name, v) => input(name, { inputmode: 'decimal', placeholder: 'Skip', value: v ? String(Math.round(v.value * 100) / 100) : '' });
     const done = (name, label, on) => {
@@ -350,8 +355,8 @@
     const nodes = [
       field('In your debit account now', balance('debit', live.debit), 'Your daily number won’t promise more than this can cover.'),
       h('div.pair', null, field('Owed on credit card', balance('owed', live.card)),
-        field('Card payment due', input('due', { type: 'date', min: today(), value: bill && bill.next >= today() ? bill.next : '' }))),
-      h('p.sub', null, 'Leave out instalments you list separately, so they aren’t counted twice.'),
+        field('Statement day', input('cardDay', { type: 'number', inputmode: 'numeric', min: 1, max: 31, value: String(s.cardDay || 21) }))),
+      h('p.sub', null, 'You pay the card off when the statement arrives. Leave out the monthly instalments, which are listed separately.'),
       paid.length > 0 && h('fieldset.ticks', null, h('legend', null, 'Since payday'), paid),
       h('div.field', null, h('span', null, 'If a text doesn’t say which card, count it as'),
         segmented([['debit', 'Debit account'], ['card', 'Credit card']], other, (v) => { other = v; }, 'Default account')),
@@ -364,11 +369,11 @@
         const n = optionalAmount(raw.replace(/^-/, ''), s.currency);
         return n === null ? NaN : raw.startsWith('-') ? -n : n;
       };
-      const debit = value('debit'), owed = value('owed'), due = e.namedItem('due').value;
+      const debit = value('debit'), owed = value('owed');
+      const cardDay = Number(e.namedItem('cardDay').value || 21);
       if (Number.isNaN(debit) || Number.isNaN(owed)) return 'Balances must be numbers.';
-      if (owed > 0 && !due) return 'When is the card payment due?';
-      if (due && due < today()) return 'The card due date should be today or later.';
-      const at = new Date().toISOString(), date = today();
+      if (!Number.isInteger(cardDay) || cardDay < 1 || cardDay > 31) return 'The statement day is 1 to 31.';
+      const at = new Date().toISOString(), date = today(), due = L.nextDay(cardDay, date);
       const ticked = (name) => !!(e.namedItem(name) && e.namedItem(name).checked);
       // `since`: when balances were first given, so later updates know which
       // card purchases have already come out of a pay period's money.
@@ -378,7 +383,7 @@
       const debts = (s.debts || []).filter(d => d.id !== 'card-bill');
       if (owed > 0) debts.push({ id: 'card-bill', type: 'cardbill', name: 'Credit card bill', amount: owed, every: 'month', next: due, count: 1, match: '' });
       return {
-        accounts, debts, defaultAccount: other,
+        accounts, debts, cardDay, defaultAccount: other,
         calib: debit === null ? null : { period: start, at, date, balance: debit, savingsMoved: ticked('savingsMoved'), billsPaid: ticked('billsPaid'), familySent: ticked('familySent') },
       };
     }
@@ -397,45 +402,48 @@
     } });
   }
 
-  // ── Several instalments at once (setup) ────────────────────
-  // kind: 'card' (card instalments) or 'bnpl' (Tabby, Tamara…).
+  // ── Several at once (setup) ────────────────────────────────
+  const schedule = (left) => L.monthly(left, state.settings.cardDay || 21, today(), state.settings.payday);
+
+  const PLANS = {
+    loan: { legend: 'Bank loan', each: 'Each month', left: 'Months left', hint: 'Car, personal…', add: 'Add a loan' },
+    card: { legend: 'Card instalment', each: 'Each month', left: 'Months left', hint: 'Laptop, phone…', add: 'Add a card instalment' },
+    bnpl: { legend: 'Buy now, pay later', each: 'Each payment', left: 'Payments left', hint: 'Shoes, TV…', add: 'Add a Tabby or Tamara plan' },
+  };
+
+  // kind: 'loan', 'card' (card instalments) or 'bnpl' (Tabby, Tamara…).
   function planRows(kind) {
-    const s = state.settings;
+    const words = PLANS[kind];
     const box = h('div.repeat');
     const rows = [];
-    const bill = (s.debts || []).find(d => d.id === 'card-bill');
+    const unpaid = (x) => L.occurrences(x, today(), '9999-12-31').length;
+    // Saved with a date picked by hand, so nothing falls in this pay period.
+    const skipsNow = (x) => !L.occurrences(x, A.periodOf(today()), L.shiftPeriod(A.periodOf(today()), 1)).length;
     function add(x) {
-      let next = x ? x.next : (kind === 'card' && bill ? bill.next : ''), count = x ? x.count : '';
-      if (x) {
-        const left = L.occurrences(x, A.periodOf(today()), '9999-12-31');
-        next = left[0] || next; count = left.length || count;
-      }
+      const left = x ? unpaid(x) : '';
       const who = x && /tamara/i.test(`${x.match} ${x.name}`) ? 'tamara' : x && !/tabby/i.test(`${x.match} ${x.name}`) ? 'other' : 'tabby';
       const inputs = {
         provider: kind === 'bnpl' ? select('provider', [['tabby', 'Tabby'], ['tamara', 'Tamara'], ['other', 'Other']], who) : null,
-        name: input('name', { value: x ? x.name : '', maxlength: 40, placeholder: kind === 'card' ? 'Laptop, phone…' : 'Shoes, TV…' }),
+        name: input('name', { value: x ? x.name : '', maxlength: 40, placeholder: words.hint }),
         amount: moneyInput('amount', x && x.amount),
-        count: input('count', { type: 'number', inputmode: 'numeric', min: 1, max: 480, value: String(count || '') }),
-        every: kind === 'bnpl' ? select('every', [['month', 'Monthly'], ['2weeks', 'Every 2 weeks']], x ? x.every : 'month') : null,
-        next: input('next', { type: 'date', value: next || '' }),
+        count: input('count', { type: 'number', inputmode: 'numeric', min: 1, max: 480, value: String(left || '') }),
       };
-      const entry = { x, inputs, shown: { next: next || '', count: String(count || '') } };
+      const entry = { x, inputs, shown: String(left || '') };
       entry.node = h('fieldset.plan-row', null,
-        h('legend', null, kind === 'card' ? 'Card instalment' : 'Buy now, pay later'),
-        kind === 'bnpl' && h('div.pair', null, field('With', inputs.provider), field('For', inputs.name)),
-        kind === 'card' && field('For', inputs.name),
-        h('div.pair', null, field(kind === 'card' ? 'Each month' : 'Each payment', inputs.amount), field(kind === 'card' ? 'Months left' : 'Payments left', inputs.count)),
-        h('div.pair', null, kind === 'bnpl' && field('How often', inputs.every), field('Next payment', inputs.next)),
+        h('legend', null, words.legend),
+        kind === 'bnpl' ? h('div.pair', null, field('With', inputs.provider), field('For', inputs.name)) : field('For', inputs.name),
+        h('div.pair', null, field(words.each, inputs.amount), field(words.left, inputs.count)),
         h('button.quiet.danger', { onclick() { rows.splice(rows.indexOf(entry), 1); entry.node.remove(); } }, icon('trash'), 'Remove'));
       rows.push(entry);
       box.append(entry.node);
     }
-    (s.debts || []).filter(d => d.type === kind).forEach(add);
-    const more = h('button.wide.add-row', { onclick: () => add(null) }, icon('plus'), kind === 'card' ? 'Add a card instalment' : 'Add a Tabby or Tamara plan');
+    (state.settings.debts || []).filter(d => d.type === kind && unpaid(d)).forEach(add);
+    const more = h('button.wide.add-row', { onclick: () => add(null) }, icon('plus'), words.add);
 
     // → { debts } with this kind replaced, or a sentence saying what's wrong.
     function read() {
-      const mine = [];
+      // Plans with nothing left to pay aren't listed, and are kept as they are.
+      const mine = (state.settings.debts || []).filter(d => d.type === kind && !unpaid(d));
       for (const { x, inputs, shown } of rows) {
         const provider = inputs.provider ? inputs.provider.value : '';
         const label = { tabby: 'Tabby', tamara: 'Tamara' }[provider] || '';
@@ -443,20 +451,90 @@
         if (!x && !inputs.name.value.trim() && !inputs.amount.value.trim() && !inputs.count.value) continue;
         const amount = amountFrom(inputs.amount.value, state.settings.currency);
         const count = Number(inputs.count.value);
-        if (!name) return 'Give each instalment a name.';
+        if (!name) return `Give each ${words.legend.toLowerCase()} a name.`;
         if (amount === null) return `Enter the payment amount for ${name}.`;
         if (!Number.isInteger(count) || count < 1 || count > 480) return `How many payments are left on ${name}?`;
-        if (!inputs.next.value) return `When is the next payment for ${name}?`;
         const value = Object.assign({ id: newId(), type: kind }, x, {
-          name, amount, every: inputs.every ? inputs.every.value : 'month',
+          name, amount, every: 'month',
           match: x && x.match ? x.match : label.toLowerCase(),
         });
-        if (!x || inputs.next.value !== shown.next || inputs.count.value !== shown.count) Object.assign(value, { next: inputs.next.value, count });
+        // Keep a plan's own dates unless how many are left has changed.
+        if (!x || x.every !== 'month' || skipsNow(x) || inputs.count.value !== shown) Object.assign(value, schedule(count));
         mine.push(value);
       }
       return { debts: [...(state.settings.debts || []).filter(d => d.type !== kind), ...mine] };
     }
     return { nodes: [box, more], read };
+  }
+
+  // ── Subscriptions ──────────────────────────────────────────
+  // [name, word in the bank text, whether the amount moves from month to month]
+  const COMMON = [
+    ['Amazon Prime', 'amazon prime'], ['Apple', 'apple.com'], ['Card insurance', 'credit shield', true], ['ChatGPT', 'openai'],
+    ['Claude', 'anthropic'], ['du', 'du', true], ['Etisalat', 'etisalat', true], ['Fitness First', 'fitness first'],
+    ['Netflix', 'netflix'], ['noon One', 'noon one'], ['PlayStation Plus', 'playstation'], ['Shahid', 'shahid'],
+    ['Spotify', 'spotify'], ['Talabat Pro', 'talabat pro'], ['Tesla', 'tesla'], ['YouTube Premium', 'youtube'],
+  ];
+  const picker = (onPick) => h('div.picks', { role: 'group', 'aria-label': 'Common subscriptions' }, COMMON.map((common) =>
+    h('button', { 'data-id': common[1], onclick: (ev) => onPick(common, ev) },
+      A.logo(common[0], badge({ icon: 'subs', hue: 285 })), common[0])));
+
+  function subRows() {
+    const box = h('div.repeat');
+    const rows = [];
+    const picks = picker((common) => {
+      const have = rows.find(r => r.common === common);
+      // One of each, except Apple, which bills each subscription on its own.
+      if (have && common[0] !== 'Apple') { have.inputs.amount.focus(); return; }
+      add(null, common);
+    });
+    const mark = () => { for (const b of picks.children) b.setAttribute('aria-pressed', String(rows.some(r => r.common && r.common[1] === b.dataset.id))); };
+
+    function add(x, common) {
+      const day = x ? String(Number(x.next.slice(8))) : '';
+      const inputs = {
+        name: common ? null : input('name', { value: x ? x.name : '', maxlength: 40, placeholder: 'Gym, app, service…' }),
+        amount: moneyInput('amount', x && x.amount),
+        day: input('day', { type: 'number', inputmode: 'numeric', min: 1, max: 31, value: day, placeholder: 'Optional' }),
+      };
+      const entry = { x, common, inputs, day };
+      entry.node = h('fieldset.plan-row', null,
+        h('legend', null, common ? (x ? x.name : common[0]) : 'Subscription'),
+        inputs.name && field('Name', inputs.name),
+        h('div.pair', null, field('Each month', inputs.amount), field('Charged on day', inputs.day)),
+        h('button.quiet.danger', { onclick() { rows.splice(rows.indexOf(entry), 1); entry.node.remove(); mark(); } }, icon('trash'), 'Remove'));
+      rows.push(entry);
+      box.append(entry.node);
+      mark();
+    }
+    const yearly = (x) => x.every === 'year';
+    for (const x of (state.settings.subs || []).filter(x => !yearly(x))) {
+      add(x, COMMON.find(c => c[1] === x.match || c[0].toLowerCase() === x.name.toLowerCase()));
+    }
+    mark();
+    const more = h('button.wide.add-row', { onclick: () => add(null) }, icon('plus'), 'Something else');
+
+    // → { subs } with the monthly ones replaced, or a sentence saying what's wrong.
+    function read() {
+      const mine = [];
+      for (const { x, common, inputs, day } of rows) {
+        const name = inputs.name ? inputs.name.value.trim() : x ? x.name : common[0];
+        const price = inputs.amount.value.trim(), on = inputs.day.value.trim();
+        if (!common && !x && !name && !price && !on) continue;
+        if (!name) return 'Give each subscription a name.';
+        const amount = amountFrom(price, state.settings.currency);
+        if (amount === null) return `How much is ${name} a month? Remove it if you don’t pay for it.`;
+        const number = Number(on);
+        if (on && !(Number.isInteger(number) && number >= 1 && number <= 31)) return `The day for ${name} is 1 to 31.`;
+        const value = Object.assign({ id: newId(), since: A.periodOf(today()), every: 'month', match: common ? common[1] : '' },
+          common && common[2] && { varies: true }, x, { name, amount });
+        // Counted in this pay period too. No day given: statement day.
+        if (!x || on !== day) value.next = L.nextDay(number || state.settings.cardDay || 21, A.periodOf(today()));
+        mine.push(value);
+      }
+      return { subs: [...(state.settings.subs || []).filter(yearly), ...mine] };
+    }
+    return { nodes: [picks, box, more], read };
   }
 
   // ── Make it yours ──────────────────────────────────────────
@@ -594,5 +672,5 @@
     box.form.querySelector('[type=submit]').classList.add('destroy');
   }
 
-  A.sheets = { reset, entry, paste, afford, income, readIncome, item, limit, homeLayout, watchList, ownCategory, account, shortcut, categoryPicker, money: balancesSheet, moneyForm, planRows };
+  A.sheets = { reset, entry, paste, afford, income, readIncome, item, limit, homeLayout, watchList, ownCategory, account, shortcut, categoryPicker, money: balancesSheet, moneyForm, planRows, subRows };
 })(window.App);

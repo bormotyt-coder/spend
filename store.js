@@ -60,7 +60,7 @@
   }
 
   const DEFAULTS = {
-    currency: 'AED', payday: 20, salary: null, savings: null, fixed: {}, rules: {}, debts: [], subs: [], goals: [],
+    currency: 'AED', payday: 20, cardDay: 21, salary: null, savings: null, fixed: {}, rules: {}, debts: [], subs: [], goals: [],
     // How you like the app
     name: '', theme: 'lagoon', mode: 'auto', tone: 'blunt', watch: ['delivery', 'fun'], limits: {}, cats: [], notSubs: [],
     home: ['money', 'watch', 'pace', 'upcoming', 'limits', 'goals', 'recent'], homeV: 0,

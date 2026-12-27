@@ -7,19 +7,17 @@
   const $ = (id) => document.getElementById(id);
   const TABS = { home: ['home', 'Home'], activity: ['list', 'Activity'], insights: ['chart', 'Insights'], plan: ['wallet', 'Plan'] };
 
-  const ORDER = ['home', 'activity', 'insights', 'plan'];
-  const place = (tab) => (ORDER.indexOf(tab) + 1 || ORDER.length + 1);
   const counts = new Map();                       // last value of each rolling number
   let settle = 0, arrived = false, fade = 0;
 
   // Plays the entrance once; later redraws stay still.
-  function enter(direction) {
+  function enter() {
     const screen = $('screen');
-    screen.classList.remove('enter', 'enter-left', 'enter-right');
+    screen.classList.remove('enter');
     void screen.offsetWidth;                      // restart the animations
-    screen.classList.add('enter', `enter-${direction}`);
+    screen.classList.add('enter');
     clearTimeout(settle);
-    settle = setTimeout(() => screen.classList.remove('enter', 'enter-left', 'enter-right'), 1300);
+    settle = setTimeout(() => screen.classList.remove('enter'), 1300);
   }
   // The marker that slides under the current tab.
   function slidePill() {
@@ -30,12 +28,16 @@
   }
   addEventListener('resize', slidePill);
 
+  // The strip behind the clock only shows once content has scrolled under it.
+  const shade = () => { document.querySelector('.status-strip').style.opacity = String(Math.min(1, $('screen').scrollTop / 60)); };
+  $('screen').addEventListener('scroll', shade, { passive: true });
+
   A.render = (entering) => {
     if (!state.ready) return;                     // nothing loaded yet: keep the placeholder
     window.SpendLook.apply(state.settings.theme, state.settings.mode, state.settings.pattern);
     const first = !arrived;
     arrived = true;
-    if (first) enter('left');
+    if (first) enter();
     state.settings = A.L.settleCardBill(A.transactions(), state.settings);
     const { head, body } = A.screens[state.tab]();
     $('screen').replaceChildren(
@@ -45,6 +47,7 @@
       if (b.dataset.tab === state.tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
     }
     slidePill();
+    shade();
     for (const n of $('screen').querySelectorAll('[data-count]')) {
       const to = Number(n.dataset.count), from = counts.get(n.dataset.key);
       counts.set(n.dataset.key, to);
@@ -56,12 +59,11 @@
 
   // Go to a screen, optionally already filtered.
   A.show = (tab, filter) => {
-    const direction = place(tab) >= place(state.tab) ? 'left' : 'right';
     state.tab = tab;
     Object.assign(state, { category: null, day: null, query: '' }, filter);
-    enter(direction);
+    enter();
+    $('screen').scrollTop = 0;
     A.render(true);
-    window.scrollTo(0, 0);
   };
 
   let saves = 0;

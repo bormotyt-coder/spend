@@ -48,6 +48,23 @@
   // Payment dates of { next, every: 'month'|'2weeks'|'year', count } in [from, to).
   // With a count (debts) they run forward from `next`; without one
   // (subscriptions) they repeat both ways, so any renewal date will do.
+  // The next date with this day of the month, today included. Short months clamp.
+  function nextDay(day, from) {
+    const [y, m] = parts(from);
+    const on = (month) => iso(y, month, Math.min(day, new Date(Date.UTC(y, month + 1, 0)).getUTCDate()));
+    return on(m - 1) >= from ? on(m - 1) : on(m);
+  }
+
+  const ordinal = (n) => `${n}${[11, 12, 13].includes(n) ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'}`;
+
+  // An instalment is paid on statement day, soon after payday. `left` counts what
+  // is still to pay. If this pay period's payment has already gone, it stays in
+  // the schedule, so the period still has it set aside.
+  function monthly(left, day, date, payday) {
+    const next = nextDay(day, periodStart(date, payday));
+    return { next, count: next < date ? left + 1 : left };
+  }
+
   function occurrences(item, from, to) {
     if (!item.next) return [];
     const at = item.every === '2weeks' ? (k) => addDays(item.next, 14 * k)
@@ -231,7 +248,12 @@
     for (const [category, items] of [['loans', settings.debts], ['subs', settings.subs]]) {
       const hit = (items || []).some(i => {
         const word = String(i.match || i.name || '').trim().toLowerCase();
-        return word.length >= 3 && haystack.includes(word) && Math.abs(amount - i.amount) <= i.amount * 0.05;
+        if (word.length < 2) return false;
+        // A two-letter name such as "du" has to stand alone, not sit inside "Dubai".
+        const named = word.length > 2 ? haystack.includes(word)
+          : new RegExp(`(^|[^\\p{L}\\p{N}])${word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^\\p{L}\\p{N}])`, 'u').test(haystack);
+        // Bills that move from month to month (`varies`) get more room.
+        return named && Math.abs(amount - i.amount) <= i.amount * (i.varies ? 0.35 : 0.05);
       });
       if (hit) return category;
     }
@@ -287,6 +309,6 @@
 
   return {
     FIXED, periodStart, shiftPeriod, addDays, occurrences, debtStatus,
-    goalAside, goalSaved, asides, pot, settleCardBill, potFor, fromBalance, balances, upcoming, matchCommitment, charge, today,
+    nextDay, ordinal, monthly, goalAside, goalSaved, asides, pot, settleCardBill, potFor, fromBalance, balances, upcoming, matchCommitment, charge, today,
   };
 });

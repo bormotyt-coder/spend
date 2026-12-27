@@ -163,8 +163,9 @@
             h('button.quiet', { onclick: () => A.save({ dismissedMoney: true }).catch(e => toast(e.message)) }, 'Not now')));
       }
       const live = [b.debit, b.card].filter(Boolean), exact = live.every(x => x.exact), since = live.map(x => x.at).sort()[0];
+      const bill = L.cardBill(v.all, s, today());
       return h('section.money', { id: 'money-card', 'aria-label': 'Your money' },
-        h('div.tiles', null, b.debit && balanceTile('bank', 225, 'Debit account', b.debit.value, 'debit'), b.card && balanceTile('card', 15, 'Owed on card', b.card.value, 'card')),
+        h('div.tiles', null, b.debit && balanceTile('bank', 225, 'Debit account', b.debit.value, 'debit'), b.card && balanceTile('card', 15, bill ? `Card bill, ${shortDate(bill.on)}` : 'Owed on card', bill ? bill.bill : b.card.value, 'card')),
         h('p.sub.center', { id: 'balance-note' }, exact ? `From your bank’s last text, ${A.ago(since)}.` : live.some(x => x.read) ? 'From your bank’s texts, plus what came after.' : `Estimated from ${dayName(live[0].date).replace(/^Today$/, 'today').replace(/^Yesterday$/, 'yesterday')}. The next bank text corrects it.`));
     },
     watch(v) {
@@ -259,6 +260,8 @@
     const set = (kind, x, key) => act(async () => { await A.save({ [kind]: x, dismissed: [...(state.settings.dismissed || []).slice(-200), key] }); toast('Plan updated'); });
     const loanName = (n) => n.charAt(0).toUpperCase() + n.slice(1);
     const ASK = {
+      plans: ({ key, total }) => line('layers', `Your card balance of ${money(total)} looks like it includes instalments you haven’t been billed for yet.`,
+        h('button.chip', { 'data-act': 'plans', onclick: () => A.sheets.money() }, 'Split them out'), h('button.chip', { onclick: act(() => dismiss(key)) }, 'It doesn’t')),
       transfer: ({ key, t }) => line('transfer', `${money(t.amount, t.currency)} was transferred out on ${shortDate(t.date)}. What was it for?`,
         h('button.chip', { 'data-act': 'family', onclick: tell(key, t.amount, 'family') }, 'Money home'), h('button.chip', { 'data-act': 'home', onclick: tell(key, t.amount, 'home') }, 'Rent'),
         h('button.chip', { 'data-act': 'own', onclick: tell(key, t.amount, 'own') }, 'My own account'), h('button.chip', { 'data-act': 'other', onclick: () => A.sheets.entry(t) }, 'Something else')),
@@ -681,7 +684,7 @@
     const found = T.repeating(v.all, s);
     const add = (text, onclick, id) => h('button.wide', { onclick, id }, icon('plus'), text);
     const balances = L.balances(v.all, s), how = (b) => b.exact ? `From your bank’s text, ${A.ago(b.at)}` : 'Estimated now';
-    const bill = (s.debts || []).find(d => d.id === 'card-bill');
+    const bill = (s.debts || []).find(d => d.id === 'card-bill'), split = L.cardBill(v.all, s, today());
     const held = v.state && v.state.fromBalance;
     return {
       cls: strip(), head: [title('Plan'), h('div.hero-main', null, h('p.hero-label', null, 'To spend this pay period'),
@@ -693,7 +696,7 @@
         h('section.card', { id: 'accounts' }, heading('wallet', 'Your money'),
           balances.debit || balances.card ? list([
             balances.debit && row({ lead: h('span.badge', { style: { '--ch': '225' } }, icon('bank')), title: 'Debit account', sub: how(balances.debit), end: amount(Math.round(balances.debit.value * 100) / 100), onclick: () => A.open('account', 'debit') }),
-            balances.card && row({ lead: h('span.badge', { style: { '--ch': '15' } }, icon('card')), title: 'Owed on credit card', sub: bill ? `Bill of ${money(bill.amount)} due ${shortDate(bill.next)}` : how(balances.card), end: amount(Math.round(balances.card.value * 100) / 100), onclick: () => A.open('account', 'card') }),
+            balances.card && row({ lead: h('span.badge', { style: { '--ch': '15' } }, icon('card')), title: 'Owed on credit card', sub: split ? `${money(split.bill)} due ${shortDate(split.on)}` : bill ? `Bill of ${money(bill.amount)} due ${shortDate(bill.next)}` : how(balances.card), end: amount(split ? split.total : Math.round(balances.card.value * 100) / 100), onclick: () => A.open('account', 'card') }),
           ].filter(Boolean)) : h('p.sub', null, 'Your debit balance and what you owe on your card.'),
           h('button.wide', { id: 'edit-money', onclick: () => A.sheets.money() }, icon('refresh'), 'Update balances')),
         h('section.card', { id: 'breakdown' }, heading('salary', 'Where your salary goes'),

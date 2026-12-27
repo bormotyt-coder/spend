@@ -176,6 +176,8 @@
     const near = (a, b, by) => Math.abs(a - b) <= b * by;
     const add = (kind, key, more) => { if (!no.has(key) && !out.some(x => x.key === key)) out.push(Object.assign({ kind, key }, more)); };
     for (const t of items) if (t.kind === 'review' && t.parsed.transfer && lately(t, 45)) add('transfer', `transfer:${t.row.id}`, { t });
+    const whole = L.unsplit(items, settings, today);
+    if (whole) add('plans', `plans:${settings.accounts.card.at}`, whole);
     for (const g of L.gaps(items, settings)) if (daysBetween(g.to, today) <= 14) add('gap', g.key, g);
     const pay = items.filter(t => t.kind === 'income' && t.parsed.salary && t.value !== null && lately(t, 35))[0];
     if (pay && settings.salary !== pay.value) add('salary', `salary:${pay.value}`, { amount: pay.value });

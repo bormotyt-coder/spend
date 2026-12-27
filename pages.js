@@ -338,18 +338,24 @@
       const moved = v.all.filter(t => t.at > since && !t.parsed.copy && t.value !== null && (t.account === kind || t.account === 'cardpay') && t.kind !== 'review' && (t.kind !== 'ignored' || t.account === 'cardpay'));
       const out = sum(moved.filter(t => t.kind === 'expense' && t.account === kind)), back = sum(moved.filter(t => ['income', 'refund'].includes(t.kind) && t.account === kind));
       const bill = (s.debts || []).find(d => d.id === 'card-bill'), here = v.items.filter(t => t.account === kind && t.kind === 'expense' && t.value !== null);
-      const top5 = T.shops(here).slice(0, 5), st = card_ ? T.statement(v.all) : null;
+      const top5 = T.shops(here).slice(0, 5), st = card_ ? T.statement(v.all) : null, split = card_ ? L.cardBill(v.all, s, today()) : null, whole = card_ && L.unsplit(v.all, s, today());
+      const fresh = b.exact ? `From your bank’s text, ${A.ago(b.at)}` : b.read ? `Your bank’s last text, ${A.ago(b.at)}, plus what came after` : `Estimated from ${midway(b.date)}`;
       const now = Math.round(b.value * 100) / 100, line = (text, n, cls = '') => h(`div.sum-row${cls}`, null, h('span', null, text), amount(n));
       const other = base ? Math.round((now - base.balance - (card_ ? out - back : back - out)) * 100) / 100 : 0;
       return {
-        head: [top(name, disc(card_ ? 'card' : 'bank', card_ ? 15 : 225)), big(card_ ? 'Owed now' : 'In the account now', counting(`bal-${kind}`, Math.round(b.value)), b.exact ? `From your bank’s text, ${A.ago(b.at)}` : b.read ? `Your bank’s last text, ${A.ago(b.at)}, plus what came after` : `Estimated from ${midway(b.date)}`)],
+        head: [top(name, disc(card_ ? 'card' : 'bank', card_ ? 15 : 225)), split ? big(`Next bill, ${shortDate(split.on)}`, counting('bill-card', Math.round(split.bill)), `${money(split.total)} owed in all, with instalments`) : big(card_ ? 'Owed now' : 'In the account now', counting(`bal-${kind}`, Math.round(b.value)), fresh)],
         body: [
-          says(card_ ? (bill && bill.next >= today() ? `${money(bill.amount)} leaves on ${shortDate(bill.next)}. It’s in your plan.` : null) : b.value < 0 ? 'That can’t be right. Check the balance in your bank app.' : null, b.value < 0 && !card_ ? 'worried' : 'calm'),
+          says(split ? `You don’t pay it all at once. ${money(split.plans)} is instalments that come a month at a time.` : whole ? 'This looks like it includes instalments you haven’t been billed for yet. Tap “Correct the balance” to split them out.' : card_ ? (bill && bill.next >= today() ? `${money(bill.amount)} leaves on ${shortDate(bill.next)}. It’s in your plan.` : null) : b.value < 0 ? 'That can’t be right. Check the balance in your bank app.' : null, b.value < 0 && !card_ ? 'worried' : 'calm'),
+          split && card('next', 'calendar', 'Your next bill', h('div.sum', null, line('Bought since the last bill', split.bought), split.monthly.map(x => line(x.name, x.amount)), line(`Due ${shortDate(split.on)}`, split.bill, '.total')),
+            h('p.sub', null, 'So far. New card purchases are added as you make them.')),
+          split && card('all-owed', 'layers', 'Everything you owe', h('div.sum', null, line('Purchases', split.bought), line('Instalments not billed yet', split.plans), line('In all', split.total, '.total')),
+            split.interest >= 1 && h('p.sub', null, `Paying the instalments month by month adds ${money(split.interest)} in interest from here.`),
+            h('button.wide', { id: 'see-plans', onclick: () => A.open('debts', 'card') }, icon('layers'), 'See the instalments')),
           st && card('statement', 'receipt', 'Last statement', h('div.sum', null, line(shortDate(st.date), st.total)),
             h(`p.sub${st.paid ? '.better' : ''}`, null, st.paid ? `Paid in full on ${shortDate(st.paid)}.` : st.due ? `Due by ${shortDate(st.due)}. No payment seen yet.` : 'No payment seen yet.')),
-          card('moves', 'refresh', 'How it got here', base ? h('div.sum', null, line(`You said, ${shortDate(base.date)}`, base.balance), line(card_ ? 'Bought since' : 'Spent since', card_ ? out : -out),
+          card('moves', 'refresh', split ? 'Purchases, step by step' : 'How it got here', base ? h('div.sum', null, line(`${split ? 'Not billed yet' : 'You said'}, ${shortDate(base.date)}`, base.balance), line(card_ ? 'Bought since' : 'Spent since', card_ ? out : -out),
             back > 0 && line(card_ ? 'Refunded' : 'Came in', card_ ? -back : back), Math.abs(other) >= 0.01 && line(card_ ? 'Payments, fees and other changes' : 'Card payments and other changes', other), line(b.exact ? 'Now' : 'Now, about', now, '.total'))
-            : h('p', null, 'Each debit card text says what’s left, so this follows your bank exactly.'), update),
+            : h('p', null, 'Each debit card text says what’s left, so this follows your bank exactly.'), split && h('p.sub', null, `${fresh}.`), update),
           top5.length > 0 && card('where', 'star', 'Where it went this period', list(top5.map(x => row({ lead: mark(x.name, x.category), title: calm(x.name), sub: plural(x.count, 'purchase'), end: amount(x.total), onclick: () => A.open('shop', x.key) })))),
           txs('list', 'What changed it', moved),
         ],

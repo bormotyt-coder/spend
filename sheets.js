@@ -416,7 +416,8 @@
   // Used by setup and by the "Your money" sheet.
   function moneyForm() {
     const s = state.settings, start = A.periodOf(today());
-    const live = L.balances(A.transactions(), s);
+    const items = A.transactions(), live = L.balances(items, s), split = L.cardBill(items, s, today()), whole = L.unsplit(items, s, today());
+    const plans = (s.debts || []).some(d => d.type === 'card');
     const check = s.calib && A.periodOf(s.calib.date) === start ? s.calib : null;
     const balance = (name, v) => input(name, { inputmode: 'decimal', placeholder: 'Skip', value: v ? String(Math.round(v.value * 100) / 100) : '' });
     const done = (name, label, on) => {
@@ -434,9 +435,11 @@
 
     const nodes = [
       field('In your debit account now', balance('debit', live.debit), 'Your daily number won’t promise more than this can cover.'),
-      h('div.pair', null, field('Owed on credit card', balance('owed', live.card)),
+      h('div.pair', null, field('Owed on credit card', balance('owed', split ? { value: split.total } : live.card)),
         field('Statement day', input('cardDay', { type: 'number', inputmode: 'numeric', min: 1, max: 31, value: String(s.cardDay || 21) }))),
-      h('p.sub', null, 'You pay the card off when the statement arrives. Leave out the monthly instalments, which are listed separately.'),
+      plans ? field('Of that, instalments not billed yet', balance('unbilled', split ? { value: split.plans } : whole && whole.guess ? { value: whole.guess } : null),
+        'On your last statement, add up “Remaining principal balance” for each plan. Leave it empty if the amount above has no instalments in it.')
+        : h('p.sub', null, 'You pay the card off when the statement arrives. If this includes card instalments, add them next and I’ll split them out.'),
       paid.length > 0 && h('fieldset.ticks', null, h('legend', null, 'Since payday'), paid),
       h('div.field', null, h('span', null, 'If a text doesn’t say which card, count it as'),
         segmented([['debit', 'Debit account'], ['card', 'Credit card']], other, (v) => { other = v; }, 'Default account')),
@@ -449,9 +452,13 @@
         const n = optionalAmount(raw.replace(/^-/, ''), s.currency);
         return n === null ? NaN : raw.startsWith('-') ? -n : n;
       };
-      const debit = value('debit'), owed = value('owed');
+      const debit = value('debit'), all = value('owed'), later = plans ? value('unbilled') : null;
       const cardDay = Number(e.namedItem('cardDay').value || 21);
-      if (Number.isNaN(debit) || Number.isNaN(owed)) return 'Balances must be numbers.';
+      if (Number.isNaN(debit) || Number.isNaN(all) || Number.isNaN(later)) return 'Balances must be numbers.';
+      if (later && (all === null || later > all)) return 'The instalments can’t be more than what you owe on the card.';
+      const rate = later ? L.planRate(items, s, later, today()) : null;
+      if (later && rate === null) return 'That’s more than the instalments in your plan add up to. Check their monthly amounts and months left under Bills & debts.';
+      const owed = later ? Math.round((all - later) * 100) / 100 : all;
       if (!Number.isInteger(cardDay) || cardDay < 1 || cardDay > 31) return 'The statement day is 1 to 31.';
       const at = new Date().toISOString(), date = today(), due = L.nextDay(cardDay, date);
       const ticked = (name) => !!(e.namedItem(name) && e.namedItem(name).checked);
@@ -459,9 +466,9 @@
       // card purchases have already come out of a pay period's money.
       const accounts = { since: (s.accounts || {}).since || date };
       if (debit !== null) accounts.debit = { balance: debit, at, date };
-      if (owed !== null) accounts.card = { balance: owed, at, date };
+      if (owed !== null) accounts.card = Object.assign({ balance: owed, at, date }, later ? { rate } : null);
       const debts = (s.debts || []).filter(d => d.id !== 'card-bill');
-      if (owed > 0) debts.push({ id: 'card-bill', type: 'cardbill', name: 'Credit card bill', amount: owed, every: 'month', next: due, count: 1, match: '' });
+      if (owed > 0) debts.push({ id: 'card-bill', type: 'cardbill', name: later ? 'Card purchases' : 'Credit card bill', amount: owed, every: 'month', next: due, count: 1, match: '' });
       return {
         accounts, debts, cardDay, defaultAccount: other,
         calib: debit === null ? null : { period: start, at, date, balance: debit, savingsMoved: ticked('savingsMoved'), billsPaid: ticked('billsPaid'), familySent: ticked('familySent') },

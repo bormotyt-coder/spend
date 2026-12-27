@@ -304,4 +304,46 @@ test('commitments: several billed as one, and a loan the bank does not name', ()
   assert.strictEqual(L.findCommitment(s, 'at TABBY', 55), null);
 });
 
+// 1,000 at 3% a month over 4 months is 269.03 a month.
+const PLAN = { id: 'i', type: 'card', name: 'Phone', amount: 269.03, every: 'month', next: '2027-01-21', count: 4 };
+const carded = (balance, left, more = {}) => {
+  const s = Object.assign({}, AED, { cardDay: 21, debts: [PLAN] }, more);
+  const rate = L.planRate([], s, left, '2026-12-27');
+  return Object.assign(s, { accounts: { card: { balance: balance - left, at: '2026-12-27T00:00Z', date: '2026-12-27', rate } } });
+};
+
+test('card bill: purchases and one instalment, not the whole balance', () => {
+  const s = carded(1300, 1000), b = L.cardBill([], s, '2026-12-27');
+  assert.ok(Math.abs(s.accounts.card.rate - 0.03) < 1e-4);
+  assert.deepStrictEqual([b.bought, b.plans, b.total, b.on, b.bill, b.interest], [300, 1000, 1300, '2027-01-21', 569.03, 76.12]);
+  assert.strictEqual(L.cardBill([text('2026-12-28T10:00', 'card', 'expense', 50)], s, '2026-12-28').bill, 619.03);
+  // More than the payments can cover, no interest at all, and not told yet.
+  assert.strictEqual(L.planRate([], s, 1200, '2026-12-27'), null);
+  assert.strictEqual(L.planRate([], s, 1076.12, '2026-12-27'), 0);
+  assert.strictEqual(L.cardBill([], Object.assign({}, s, { accounts: { card: { balance: 1300, at: '2026-12-27T00:00Z', date: '2026-12-27' } } }), '2026-12-27'), null);
+});
+
+test('card bill: paying it moves on to the next one, with or without the limit', () => {
+  const s = carded(1300, 1000), before = text('2026-12-28T10:00', 'card', 'expense', 50, { limit: 8650 });
+  for (const day of ['2027-01-19', '2027-01-21']) {
+    // The statement adds 30 of interest, so the limit goes up by 589.03 for a bill of 619.03.
+    for (const parsed of [{}, { limit: 9239.03 }]) {
+      const b = L.cardBill(newest(before, text(`${day}T10:00`, 'cardpay', 'ignored', 619.03, parsed)), s, day);
+      assert.deepStrictEqual([b.bought, b.on, b.bill, b.plans], [0, '2027-02-21', 269.03, 760.97], day + JSON.stringify(parsed));
+    }
+  }
+  const last = text('2027-04-21T10:00', 'cardpay', 'ignored', 269.03);
+  assert.strictEqual(L.cardBill([last], carded(1000, 1000), '2027-04-22').plans, 0);
+});
+
+test('a card balance entered whole is noticed, with a guess at the split', () => {
+  const card = { balance: 1300, at: '2026-12-27T00:00Z', date: '2026-12-27' }, s = Object.assign({}, AED, { cardDay: 21, debts: [PLAN], accounts: { card } });
+  const items = newest(text('2026-12-21T10:00', 'cardpay', 'ignored', 700), text('2026-12-23T10:00', 'card', 'expense', 290));
+  assert.deepStrictEqual(L.unsplit(items, s, '2026-12-27'), { total: 1300, guess: 1010 });
+  assert.deepStrictEqual(L.unsplit([], s, '2026-12-27'), { total: 1300, guess: null });
+  assert.strictEqual(L.unsplit(items, Object.assign({}, s, { accounts: { card: Object.assign({}, card, { balance: 300 }) } }), '2026-12-27'), null);
+  assert.strictEqual(L.unsplit([], Object.assign({}, s, { accounts: { card: Object.assign({}, card, { balance: 1000 }) } }), '2026-12-27'), null);
+  assert.strictEqual(L.unsplit(items, carded(1300, 1000), '2026-12-27'), null);
+});
+
 console.log(`\n${passed} passed${process.exitCode ? ', some FAILED' : ''}`);

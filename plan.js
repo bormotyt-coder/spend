@@ -238,7 +238,7 @@
     });
   }
 
-  const round = (n) => Math.round(n * 100) / 100;
+  const round = (n) => Math.round(n * 100) / 100 + 0;   // + 0: never -0
   const inOrder = (items) => [...items].reverse().filter(t => !(t.parsed || {}).copy).sort((a, b) => a.at < b.at ? -1 : a.at > b.at ? 1 : 0);
   // What the text said is left, in your currency: `field` is 'balance' or 'limit'.
   const reading = (t, field, settings) => {
@@ -264,9 +264,11 @@
           if (once.has(t) && t.value !== null) {
             // The bill includes your monthly card instalments, which aren't in what you owe here.
             // Unless you paid exactly what you said you owe: then they were in it.
-            const due = kind === 'card' && !(value !== null && Math.abs(value - t.value) < 0.02) ? cardInstalments(settings, t.date) : 0, part = t.value > due ? due : 0;
+            const on = addDays(t.date, EARLY), due = kind === 'card' && !(value !== null && Math.abs(value - t.value) < 0.02) ? cardInstalments(settings, on) : 0, part = t.value > due ? due : 0;
             move = part - t.value;
-            if (ref) ref.value += part;
+            // The bill's interest came off the limit when the statement did, so only
+            // the rest of the instalment moves out of the unbilled part.
+            if (ref) ref.value += part && base && typeof base.rate === 'number' ? cardInstalments(settings, on, base.rate) : part;
           }
         } else if (t.value !== null) {
           const spent = t.kind === 'expense' ? t.value : t.kind === 'refund' || (t.kind === 'income' && kind === 'debit') ? -t.value : 0;
@@ -295,9 +297,60 @@
     }
     return out;
   }
-  function cardInstalments(settings, date) {
+  // With a monthly `rate`, only what those instalments pay off, without interest.
+  function cardInstalments(settings, date, rate) {
     const start = periodStart(date, settings.payday || 1), end = shiftPeriod(start, 1);
-    return (settings.debts || []).filter(d => d.type === 'card').reduce((a, d) => a + d.amount * occurrences(d, start, end).length, 0);
+    return cardPlans(settings).reduce((a, d) => a + d.amount * occurrences(d, start, end)
+      .reduce((n, on) => n + (rate ? Math.pow(1 + rate, -occurrences(d, on, FOREVER).length) : 1), 0), 0);
+  }
+
+  // ── What the card really asks for ──────────────────────────
+  // The balance a bank shows includes instalments it hasn't billed yet. They are
+  // paid month by month, so the next bill is your purchases and one instalment each.
+  const FOREVER = '9999-12-31', EARLY = 3;          // a bill can be paid a few days before payday
+  const cardPlans = (settings) => (settings.debts || []).filter(d => d.type === 'card');
+  // The first day whose instalments haven't been paid with a bill yet.
+  function unbilledFrom(items, settings, date) {
+    const last = items.filter(t => t.account === 'cardpay' && t.date <= date).map(t => t.date).sort().pop();
+    const next = last ? shiftPeriod(periodStart(addDays(last, EARLY), settings.payday || 1), 1) : date;
+    return next > date ? next : date;
+  }
+  const worth = (amount, count, rate) => rate ? amount * (1 - Math.pow(1 + rate, -count)) / rate : amount * count;
+  const unbilled = (settings, from, rate) => cardPlans(settings).reduce((a, d) => a + worth(d.amount, occurrences(d, from, FOREVER).length, rate), 0);
+  // The monthly interest that turns `left` still owed into the payments you have.
+  // Null when the payments don't even cover it.
+  function planRate(items, settings, left, date) {
+    const from = unbilledFrom(items, settings, date), all = unbilled(settings, from, 0);
+    if (!all || left > all * 1.01) return null;
+    if (left >= all * 0.9999) return 0;
+    let low = 0, high = 1;
+    for (let i = 0; i < 60; i++) { const mid = (low + high) / 2; if (unbilled(settings, from, mid) > left) low = mid; else high = mid; }
+    return low;
+  }
+  // → { bought, plans, total, on, monthly: [{ name, amount }], bill, interest },
+  // or null until you've said how much of the balance is instalments.
+  function cardBill(items, settings, date) {
+    const card = balances(items, settings).card, rate = card && card.base ? card.base.rate : null;
+    if (typeof rate !== 'number') return null;
+    const from = unbilledFrom(items, settings, date), on = nextDay(settings.cardDay || 21, from);
+    const start = periodStart(on, settings.payday || 1), end = shiftPeriod(start, 1);
+    const monthly = cardPlans(settings).map(d => ({ id: d.id, name: d.name, amount: d.amount * occurrences(d, from, end).length })).filter(x => x.amount > 0);
+    const plans = round(unbilled(settings, from, rate)), bought = card.value;
+    return { bought, plans, total: round(bought + plans), on, monthly, bill: round(Math.max(0, bought + total(monthly))), interest: round(unbilled(settings, from, 0) - plans) };
+  }
+  // A balance entered whole, with the instalments still inside it. Only when what's
+  // left after your purchases since the last payment is about what the plans owe.
+  function unsplit(items, settings, date) {
+    const card = (settings.accounts || {}).card;
+    if (!card || typeof card.rate === 'number') return null;
+    const from = unbilledFrom(items, settings, date), all = unbilled(settings, from, 0);
+    if (!all) return null;
+    const last = items.filter(t => t.account === 'cardpay' && t.at <= card.at).map(t => t.at).sort().pop();
+    const bought = last ? items.filter(t => t.account === 'card' && t.at > last && t.at <= card.at && t.value !== null)
+      .reduce((a, t) => a + (t.kind === 'expense' ? t.value : t.kind === 'refund' ? -t.value : 0), 0) : 0;
+    const guess = round(card.balance - bought);
+    if (last ? guess < unbilled(settings, from, 0.045) : card.balance < all) return null;
+    return { total: card.balance, guess: last && guess <= all ? guess : null };
   }
 
   // Money that left your account without a text: two texts in a row whose balances
@@ -438,6 +491,6 @@
 
   return {
     FIXED, periodStart, shiftPeriod, planned, learnPaydays, gaps, findCommitment, LOAN_RE, addDays, occurrences, debtStatus,
-    nextDay, onDay, ordinal, monthly, split, names, goalAside, goalSaved, asides, pot, settleCardBill, potFor, fromBalance, balances, upcoming, matchCommitment, charge, today,
+    nextDay, onDay, ordinal, monthly, split, names, goalAside, goalSaved, asides, pot, settleCardBill, potFor, fromBalance, balances, cardBill, planRate, unsplit, upcoming, matchCommitment, charge, today,
   };
 });

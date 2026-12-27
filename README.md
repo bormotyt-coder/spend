@@ -70,6 +70,8 @@ arrives (setup, or Plan → Accounts).
   last one exactly. Credit card texts give the available limit, which shows how
   much what you owe has changed since you entered it. In between, the balances
   are estimates; type a new one any time to correct them.
+- A card balance can include instalments not billed yet. Say how much of it is,
+  once, and the app works out their interest, the next bill and what's left after.
 - Money that leaves the account without a text shows up as a gap between two
   balances. Home asks what it was once a second text agrees.
 - A salary text up to five days before payday starts the pay period that day.

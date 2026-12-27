@@ -117,4 +117,28 @@ test('yesterday: reported once, the next day', () => {
   assert.strictEqual(G.advance([buy(S, 50)], s, '2026-12-21'), null);
 });
 
+test('friendship: grows per character, and only so much a day', () => {
+  let g = G.gameOf({ game: { who: 'fox' } });
+  for (let i = 0; i < 9; i++) Object.assign(g, G.interact(g, 'pet', '2027-01-01'));
+  assert.strictEqual(g.bond.fox, 5);                          // petting stops counting at 5
+  Object.assign(g, G.interact(g, 'play', '2027-01-01', 30), {});
+  Object.assign(g, G.interact(g, 'play', '2027-01-01', 90));
+  assert.strictEqual(g.bond.fox, 15);                         // playing stops at 10
+  assert.strictEqual(g.top, 90);
+  Object.assign(g, G.interact(g, 'feed', '2027-01-01'));
+  assert.deepStrictEqual([g.bond.fox, g.fed], [19, 1]);
+  Object.assign(g, G.interact(g, 'pet', '2027-01-02'));       // a new day starts again
+  assert.strictEqual(g.bond.fox, 20);
+  assert.strictEqual(G.friendship(g).level, 2);
+  assert.strictEqual(G.friendship(g, 'cat').level, 1);
+  assert.ok(G.friendship({ who: 'fox', bond: { fox: 120 } }).top);
+});
+test('treats: three to start, one more for each good day, less what was eaten', () => {
+  const items = [0, 1, 2, 3].map(d => buy(L.addDays('2026-12-20', d), 10));
+  const r = (fed) => G.read(items, play(null, { since: '2026-12-20', fed }), '2026-12-24');
+  assert.strictEqual(r(0).treats, 3 + r(0).good);
+  assert.ok(r(0).good > 0);
+  assert.strictEqual(r(2).treats, 1 + r(0).good);
+  assert.strictEqual(r(99).treats, 0);
+});
 console.log(`\n${passed} passed${process.exitCode ? ', some FAILED' : ''}`);

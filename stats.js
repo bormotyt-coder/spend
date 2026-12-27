@@ -78,7 +78,7 @@
     const by = new Map();
     for (const t of items) {
       const key = P.merchantKey(t.merchant);
-      if (t.kind !== 'expense' || !(t.value > 0) || !key) continue;
+      if (t.kind !== 'expense' || !(t.value > 0) || !key || t.category === 'fees') continue;
       by.set(key, [...(by.get(key) || []), t]);
     }
     const dismissed = new Set(settings.notSubs || []);
@@ -235,5 +235,23 @@
     return points;
   }
 
-  return { daysBetween, days, streak, pace, shops, repeating, tidy, doubles, rises, recap, flow, goalPace, debtLine };
+  // How far through its payments a debt is.
+  function progress(debt, today) {
+    const total = L.occurrences(debt, debt.next, '9999-12-31').length;
+    return { total, paid: total - L.debtStatus(debt, today).left };
+  }
+  // The debt, paid off today. Payments already made stay on record; if there were
+  // none, one is left just before this pay period, so nothing more is set aside.
+  function settle(debt, today, payday) {
+    const { paid } = progress(debt, today);
+    return Object.assign({}, debt, paid ? { count: paid } : { count: 1, every: 'month', next: L.addDays(L.periodStart(today, payday), -1) });
+  }
+  // The real charges behind a subscription, newest first, at any price near it.
+  function charges(items, sub) {
+    const list = items.filter(t => t.kind === 'expense' && t.value > 0 && L.names(sub, `${t.merchant} ${t.row.raw_text || ''}`)
+      && t.value >= sub.amount * 0.5 && t.value <= sub.amount * 1.6).sort((a, b) => b.date.localeCompare(a.date));
+    return { list, last: list.length ? list[0].date : null, total: list.reduce((a, t) => a + t.value, 0) };
+  }
+
+  return { progress, settle, charges, daysBetween, days, streak, pace, shops, repeating, tidy, doubles, rises, recap, flow, goalPace, debtLine };
 });

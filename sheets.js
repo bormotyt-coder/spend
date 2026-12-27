@@ -41,7 +41,7 @@
     const amt = moneyInput('amount', was ? was.total : t ? t.amount : preset.amount, { 'aria-label': 'Amount', class: 'big-input' });
     const cur = input('currency', { value: t ? t.currency : s.currency, maxlength: 3, autocapitalize: 'characters', 'aria-label': 'Currency' });
     const where = input('merchant', { value: t ? t.merchant : preset.merchant || '', maxlength: 60, placeholder: 'Shop or person', list: 'known-shops' });
-    const date = input('date', { type: 'date', value: t ? t.date : today() });
+    const date = input('date', { type: 'date', value: t ? t.date : preset.date || today() });
     const note = input('note', { value: t ? t.note : '', maxlength: 200, placeholder: 'Optional' });
     const always = input('remember', { type: 'checkbox' });
     always.checked = true;

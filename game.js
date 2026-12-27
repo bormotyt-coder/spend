@@ -52,13 +52,39 @@
     { id: 'quest1', name: 'Adventurer', how: 'Finish a weekly quest', art: 'scroll' },
     { id: 'quest5', name: 'Quest master', how: 'Finish 5 weekly quests', art: 'scroll', tint: 1 },
     { id: 'comeback', name: 'Comeback', how: 'Go from no hearts back to full', art: 'heart' },
+    { id: 'friend', name: 'Best friends', how: 'Reach the top of the friendship bar', art: 'heart', tint: 1 },
+    { id: 'catch', name: 'Coin catcher', how: 'Catch 25 in one round of Coin catch', art: 'coin' },
+    { id: 'chef', name: 'Well fed', how: 'Give 10 treats', art: 'bowl' },
   ];
+
+  // Friendship grows with attention, never with money, and is kept per character.
+  // Each step teaches them a trick.
+  const FRIEND = [0, 12, 35, 70, 120], BONDS = ['Just met', 'Friendly', 'Good friends', 'Close', 'Best friends'];
+  const TRICKS = [{ id: 'wave', name: 'Wave', at: 1 }, { id: 'dance', name: 'Dance', at: 2 }, { id: 'spin', name: 'Spin', at: 3 }, { id: 'flip', name: 'Backflip', at: 4 }, { id: 'juggle', name: 'Juggle', at: 5 }];
+  function friendship(g, who = g.who) {
+    const points = (g.bond || {})[who] || 0;
+    let level = 1;
+    while (level < FRIEND.length && points >= FRIEND[level]) level++;
+    const top = level === FRIEND.length, from = FRIEND[level - 1];
+    return { points, level, name: BONDS[level - 1], top, into: top ? 1 : points - from, step: top ? 1 : FRIEND[level] - from };
+  }
+  // What changes when you pet, feed or play. Petting and playing only count so
+  // much a day, so there's never a reason to sit there tapping.
+  function interact(g, kind, today, score = 0) {
+    const daily = Object.assign({ on: today, pets: 0, play: 0 }, g.daily && g.daily.on === today ? g.daily : null), out = { daily };
+    let gain = 0;
+    if (kind === 'pet' && daily.pets < 5) { gain = 1; daily.pets++; }
+    if (kind === 'feed') { gain = 4; out.fed = (g.fed || 0) + 1; }
+    if (kind === 'play') { gain = Math.min(10 - daily.play, Math.floor(score / 4)); daily.play += gain; out.top = Math.max(g.top || 0, score); }
+    out.bond = Object.assign({}, g.bond, { [g.who]: ((g.bond || {})[g.who] || 0) + gain });
+    return out;
+  }
 
   // Total XP needed to be at a level: 0, 50, 150, 300, 500…
   const need = (level) => 25 * level * (level - 1);
   function levelFor(xp) { let n = 1; while (need(n + 1) <= xp) n++; return n; }
 
-  const EMPTY = { on: true, who: null, name: '', since: null, level: 1, log: {}, badges: {}, quest: null, seen: '' };
+  const EMPTY = { on: true, who: null, name: '', since: null, level: 1, log: {}, badges: {}, quest: null, seen: '', bond: {}, fed: 0, daily: null, top: 0 };
   const gameOf = (settings) => Object.assign({}, EMPTY, settings.game);
   const spends = (items) => items.filter(t => t.kind === 'expense' && t.value !== null);
 
@@ -143,6 +169,9 @@
     return Object.assign(g, h, {
       days, xp, level, wins, into: Math.max(0, xp - need(level)), step: need(level + 1) - need(level),
       room: ITEMS.filter(has).map(i => i.id),
+      friend: friendship(g),
+      // Three to start with. The rest are earned by staying in budget.
+      treats: Math.max(0, 3 + h.good + 3 * wins.quest + 5 * wins.payday + 5 * wins.debt - (g.fed || 0)),
       questNow: g.quest ? questState(g.quest, items, settings, days, today) : null,
     });
   }
@@ -185,6 +214,7 @@
       free: wins('debt') >= 1 && debts.length > 0 && debts.every(d => log[`debt:${d.id}`]),
       saver: wins('goal') >= 1, goal: Object.keys(log).some(k => /^goal:.*:100$/.test(k)),
       quest1: wins('quest') >= 1, quest5: wins('quest') >= 5, comeback: before.comeback,
+      friend: Object.keys(g.bond || {}).some(id => friendship(g, id).top), catch: (g.top || 0) >= 25, chef: (g.fed || 0) >= 10,
     };
     for (const b of BADGES) if (earned[b.id] && !badges[b.id]) { badges[b.id] = today; news.push({ type: 'badge', id: b.id, text: b.name, sub: b.how, xp: XP.badge, art: b.art, tint: b.tint }); }
 
@@ -210,5 +240,5 @@
     return { game: next, news, yesterday };
   }
 
-  return { FULL, XP, CHARACTERS, ITEMS, BADGES, EMPTY, need, levelFor, gameOf, record, hearts, newQuest, questState, read, advance };
+  return { TRICKS, FRIEND, friendship, interact, FULL, XP, CHARACTERS, ITEMS, BADGES, EMPTY, need, levelFor, gameOf, record, hearts, newQuest, questState, read, advance };
 });

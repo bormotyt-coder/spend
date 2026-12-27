@@ -244,7 +244,7 @@
     const list = [];
     for (const [kind, items] of [['debt', settings.debts], ['sub', settings.subs]]) {
       for (const item of items || []) {
-        for (const date of occurrences(item, from, to)) list.push({ date, kind, name: item.name, amount: item.amount });
+        for (const date of occurrences(item, from, to)) list.push({ date, kind, id: item.id, name: item.name, amount: item.amount });
       }
     }
     return list.sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name));

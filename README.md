@@ -22,8 +22,12 @@ A spending tracker for iPhone, fed by bank text messages.
   budget earn XP, a day over costs a heart (two good days win one back), and
   milestones (payday in budget, a cleared debt, a savings goal) add badges and
   furniture. One quest a week, picked from your habits. Levels and prizes are
-  never taken away. The rules are in `game.js`, the drawings in `pixel.js`, the
-  screens in `play.js`.
+  never taken away. You can pet, feed and teach them tricks,
+  ask them about your money, tap the furniture, and play Coin catch. The rules
+  are in `game.js`, the characters in `puppet.js` (jointed and posed in code),
+  the room in `pixel.js`, the screens in `play.js`, the mini-game in `arcade.js`.
+- **A page for each thing** (`pages.js`): every category, shop, debt,
+  subscription, goal, account, day and pay period opens its own page.
 - **You:** automatic purchases, the game, name, six themes (light and dark), backgrounds, tone of voice, own
   categories, balances, account, Shortcut key and CSV export.
 
@@ -95,7 +99,7 @@ one-time passcode are dropped, not stored. Create a new key to revoke the old on
 ## Code
 
 Plain JavaScript, no build step. `parser.js`, `plan.js` and `stats.js` are the
-rules; `store.js` is storage; `ui.js`, `sheets.js`, `screens.js` and `setup.js`
+rules; `store.js` is storage; `ui.js`, `sheets.js`, `screens.js`, `pages.js` and `setup.js`
 are the interface; `sw.js` lets the app open offline.
 
 ## Credits

@@ -19,10 +19,12 @@
     clearTimeout(settle);
     settle = setTimeout(() => screen.classList.remove('enter'), 1300);
   }
+  // Pages opened from a tab still belong to it.
+  const root = () => state.trail.length ? state.trail[0].tab : state.tab;
   // The marker that slides under the current tab.
   function slidePill() {
     const pill = document.querySelector('.tabbar .pill');
-    const on = document.querySelector(`[data-tab="${state.tab}"]`);
+    const on = document.querySelector(`[data-tab="${root()}"]`);
     pill.style.opacity = on ? '1' : '0';
     if (on) pill.style.translate = `${on.offsetLeft + on.offsetWidth / 2 - pill.offsetWidth / 2}px 0`;
   }
@@ -48,12 +50,14 @@
     if (first) enter();
     state.settings = A.L.settleCardBill(A.transactions(), state.settings);
     if (state.tab === 'den' && !A.play.playing()) state.tab = 'home';
-    const { head, body, cls } = A.screens[state.tab]();
+    const view = A.screens[state.tab]();
+    if (!view) { A.back(true); return; }          // what it showed has been deleted
+    const { head, body, cls } = view;
     $('screen').replaceChildren(
       h(`header.top.${state.tab}${cls ? `.${cls}` : ''}`, null, h('div.inner', null, head)),
       h('div.inner.body', null, state.notice && h('p.notice', { id: 'notice' }, icon('cloud'), state.notice), body));
     for (const b of document.querySelectorAll('[data-tab]')) {
-      if (b.dataset.tab === state.tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+      if (b.dataset.tab === root()) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
     }
     slidePill();
     shade();
@@ -68,12 +72,36 @@
 
   // Go to a screen, optionally already filtered.
   A.show = (tab, filter) => {
+    state.trail = [];
     state.tab = tab;
     Object.assign(state, { category: null, day: null, query: '' }, filter);
     enter();
     $('screen').scrollTop = 0;
     A.render(true);
   };
+
+  // Go into something, keeping your place. Also works with the swipe-back gesture.
+  A.open = (name, id) => {
+    const { tab, page, period, day, category: cat, query, planTab, listView } = state;
+    state.trail.push({ tab, page, period, day, category: cat, query, planTab, listView, top: $('screen').scrollTop });
+    if (A.screens[name]) state.tab = name; else Object.assign(state, { tab: 'page', page: { name, id } });
+    history.pushState({ spend: state.trail.length }, '');
+    enter();
+    $('screen').scrollTop = 0;
+    A.render(true);
+  };
+  function pop() {
+    const was = state.trail.pop();
+    if (!was) { if (state.tab === 'page' || !TABS[state.tab]) A.show('home'); return; }
+    const { top, ...place } = was;
+    Object.assign(state, place);
+    enter();
+    A.render();
+    $('screen').scrollTop = top;
+  }
+  // `now`: the page can't be shown, so leave without waiting for the browser.
+  A.back = (now) => { if (now || !state.trail.length || !history.state) pop(); else history.back(); };
+  addEventListener('popstate', () => { if (state.trail.length) pop(); });
 
   let saves = 0;
   A.save = async (changes) => {

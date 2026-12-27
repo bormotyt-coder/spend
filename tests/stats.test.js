@@ -143,4 +143,20 @@ test('debt line: falls to zero as payments are made', () => {
   assert.deepStrictEqual(T.debtLine([], '2027-01-05', 20), [{ date: '2027-01-05', left: 0 }]);
 });
 
+test('debts: progress, and paying one off early', () => {
+  const d = { id: 'a', amount: 100, every: 'month', next: '2026-10-21', count: 6 };
+  assert.deepStrictEqual(T.progress(d, '2027-01-10'), { total: 6, paid: 3 });
+  const done = T.settle(d, '2027-01-10', 20);
+  assert.strictEqual(L.debtStatus(done, '2027-01-10').left, 0);
+  assert.strictEqual(L.asides({ payday: 20, debts: [done] }, '2026-12-20').loans, 100);   // this period's payment was real
+  assert.strictEqual(L.asides({ payday: 20, debts: [done] }, '2027-01-20').loans, 0);
+  const unpaid = T.settle({ ...d, next: '2027-01-21' }, '2027-01-10', 20);
+  assert.strictEqual(L.debtStatus(unpaid, '2027-01-10').left, 0);
+  assert.strictEqual(L.asides({ payday: 20, debts: [unpaid] }, '2026-12-20').loans, 0);
+});
+test('a subscription finds its real charges', () => {
+  const t = (date, merchant, value) => ({ date, merchant, value, kind: 'expense', row: {} });
+  const c = T.charges([t('2026-11-03', 'NETFLIX.COM', 39), t('2026-12-03', 'Netflix', 56), t('2026-12-04', 'Netflix gift', 500), t('2026-12-05', 'Zara', 56)], { name: 'Netflix', amount: 56 });
+  assert.deepStrictEqual([c.list.length, c.last, c.total], [2, '2026-12-03', 95]);
+});
 console.log(`\n${passed} passed${process.exitCode ? ', some FAILED' : ''}`);

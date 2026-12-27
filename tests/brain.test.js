@@ -82,4 +82,18 @@ test('undo puts back only what it changed', () => {
   assert.deepStrictEqual(B.revert([{ id: 'c' }], [], [{ id: 'c' }]), []); assert.deepStrictEqual(B.revert(['fun'], ['dining'], ['fun']), ['dining']);
 });
 test('cost adds up each kind of token', () => { assert.ok(Math.abs(B.cost({ input_tokens: 1e6, output_tokens: 1e5, cache_read_input_tokens: 1e6, cache_creation_input_tokens: 0 }) - 3.1) < 1e-9); assert.strictEqual(B.cost(null), 0); });
+test('puts things on ice, and knows about them', () => {
+  const c = ctx(), got = B.prepare('sleep_on_it', { name: ' Shoes ', price: 600 }, c);
+  assert.deepStrictEqual(got.settings.wishes, [{ id: 'new1', name: 'Shoes', amount: 600, on: '2026-12-27', until: '2026-12-30', state: 'waiting' }]);
+  assert.ok(!got.instant && got.lines.length === 2);
+  assert.ok(B.prepare('sleep_on_it', { name: '  ', price: 600 }, c).error);
+  assert.ok(B.wrong({ name: 'x', price: 0 }, schema('sleep_on_it')) && B.wrong({ name: 'x', price: 5, days: 90 }, schema('sleep_on_it')));
+  const snap = B.snapshot(ctx({ wishes: [...got.settings.wishes, { id: 'z', name: 'Hat', amount: 5, on: '2026-12-01', until: '2026-12-02', state: 'skipped' }], accounts: { debit: { balance: 4000, at: '2026-12-26T00:00:00Z', date: '2026-12-26' } } }, items().map((t, i) => i ? t : Object.assign(t, { worth: false }))));
+  assert.deepStrictEqual(snap.on_ice, [{ name: 'Shoes', price: 600, ask_again_on: '2026-12-30' }]);
+  assert.strictEqual(snap.worth_it_last_90_days.not_worth_it, 50);
+  assert.strictEqual(snap.latest_purchases[0].worth_it, false);
+  assert.ok(Number.isFinite(snap.debit_forecast_at_their_usual_pace.lowest));
+  assert.strictEqual(B.snapshot(ctx()).worth_it_last_90_days, null);
+});
+
 console.log(`${passed} passed`);

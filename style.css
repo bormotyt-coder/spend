@@ -131,7 +131,10 @@ body:has(dialog[open]) main { overflow: hidden; }
   background: var(--sheen), var(--glass-bar); box-shadow: var(--rim), 0 18px 40px -16px oklch(0 0 0 / .5);
   -webkit-backdrop-filter: blur(20px) saturate(190%); backdrop-filter: blur(20px) saturate(190%); }
 .tabbar button { position: relative; flex-direction: column; gap: 1px; padding: 0; min-height: 54px; border-radius: 28px; background: none; font-size: 11.5px; font-weight: 600; color: var(--ink); }
-.tabbar [aria-current] { color: var(--accent); font-weight: 700; }
+.tabbar button:not(.add) { color: color-mix(in oklab, var(--ink) 68%, transparent); }
+.tabbar button[aria-current] { color: var(--accent); font-weight: 700; }
+/* Ink has no colour to stand out with, so the tab you're on is simply the brightest. */
+[data-theme="ink"] .tabbar button[aria-current] { color: var(--ink); }
 .tabbar .pill { position: absolute; top: 5px; left: 0; height: 54px; width: calc((100% - 76px) / 4); border-radius: 28px; background: color-mix(in oklab, var(--accent) 17%, transparent); box-shadow: var(--rim); transition: translate .45s cubic-bezier(.3, 1.35, .5, 1), opacity .2s; }
 .tabbar .add { justify-self: center; width: 54px; min-height: 54px; border-radius: 50%; color: var(--on-accent); }
 .tabbar .add .icon { width: 28px; height: 28px; }
@@ -1116,3 +1119,77 @@ button:active { scale: .94; transition-duration: .09s; }
 .sheet { transition: translate .5s cubic-bezier(.3, 1.4, .5, 1); }
 .sheet.held { transition: none; }
 .lever { position: fixed; left: -99px; top: 0; width: 1px; height: 1px; overflow: hidden; opacity: 0; pointer-events: none; }
+
+/* ── Was it worth it? ───────────────────────────────────────── */
+.deck-box { padding: 22px 18px 18px; overflow: hidden; }
+.deck { position: relative; height: 236px; margin: 0 auto; max-width: 290px; }
+.deck-card { position: absolute; inset: 0; display: grid; justify-items: center; align-content: center; gap: 3px; padding: 18px; border-radius: 30px; text-align: center; background: var(--sheen), var(--card); box-shadow: var(--rim), 0 14px 30px -14px oklch(0 0 0 / .45), inset 0 0 0 1px var(--line);
+  translate: 0 calc(var(--k) * 11px); scale: calc(1 - var(--k) * .055); transition: translate .5s cubic-bezier(.3, 1.6, .5, 1), scale .4s cubic-bezier(.3, 1.4, .5, 1), rotate .5s cubic-bezier(.3, 1.6, .5, 1); }
+.deck-card.first { touch-action: pan-y; cursor: grab; }
+.deck-card.held { transition: none; cursor: grabbing; }
+.deck-card.gone { pointer-events: none; z-index: 2; }
+.deck-card > .badge { width: 66px; height: 66px; border-radius: 22px; margin-bottom: 8px; }
+.deck-card > .badge :is(svg, .icon) { width: 36px; height: 36px; }
+.deck-card b { font-size: 18px; font-weight: 650; overflow-wrap: anywhere; }
+.deck-price { font-size: 27px; font-weight: 650; letter-spacing: -.02em; }
+.stamp { position: absolute; top: 18px; padding: 3px 11px; border: 3px solid; border-radius: 10px; font-size: 17px; font-weight: 800; opacity: 0; }
+.stamp.yes { left: 16px; rotate: -12deg; color: var(--good); opacity: var(--yes, 0); }
+.stamp.no { right: 16px; rotate: 12deg; color: var(--bad); opacity: var(--no, 0); }
+#deck-count { margin: 30px 0 12px; min-height: 20px; }
+.deck-acts { display: flex; align-items: center; gap: 10px; }
+.deck-acts .judge { flex: 1; min-height: 52px; padding: 0 8px; border-radius: 26px; font-weight: 650; white-space: nowrap; }
+.judge.yes { color: var(--good); } .judge.no { color: var(--bad); }
+
+/* ── Sleep on it ────────────────────────────────────────────── */
+/* The block of ice shrinks from the top down as the days go by. */
+.ice { position: relative; display: grid; flex: none; padding: 4px; }
+.ice::after { content: ''; position: absolute; inset: calc((1 - var(--ice)) * 100%) 0 0; border-radius: 12px; pointer-events: none; opacity: calc(.25 + var(--ice) * .75);
+  background: linear-gradient(150deg, oklch(.98 .03 220 / .75), oklch(.82 .09 225 / .5) 45%, oklch(.92 .06 215 / .7)); box-shadow: inset 0 0 0 1.5px oklch(.97 .03 220 / .8), inset 3px 3px 0 oklch(1 0 0 / .5); }
+.thawed { display: grid; gap: 12px; }
+.thawed .link { justify-self: center; }
+
+/* ── Road to payday ─────────────────────────────────────────── */
+.road .post { fill: var(--muted); }
+.road.under .mine { stroke: var(--bad); }
+.road.under .fall { fill: var(--bad); }
+.road.under .dot { fill: var(--bad); }
+.goal-post { display: inline-flex; align-items: center; gap: 5px; }
+.goal-post .icon { width: 13px; height: 13px; }
+#sorry, #already { margin: 0; }
+
+/* ── Swiping a purchase ─────────────────────────────────────── */
+li[data-row] { touch-action: pan-y; }
+li.swiping { position: relative; overflow: hidden; margin-right: -18px; padding-right: 18px; }
+li.swiping > .row { position: relative; z-index: 1; transition: translate .42s cubic-bezier(.3, 1.2, .5, 1); }
+li.swiping > .row:active { scale: 1; background: none; box-shadow: none; }
+li.dragging > .row { transition: none; }
+.swipe-acts { position: absolute; top: 4px; bottom: 4px; right: 10px; width: 152px; display: flex; gap: 6px; }
+.swipe-acts button { flex: 1; flex-direction: column; gap: 2px; min-height: 0; padding: 0; border-radius: 16px; font-size: 12px; font-weight: 600; background: color-mix(in oklab, var(--accent) 18%, var(--card)); color: var(--accent); box-shadow: none; animation: act-in .3s cubic-bezier(.3, 1.5, .5, 1) backwards; }
+.swipe-acts button + button { animation-delay: .04s; }
+.swipe-acts .danger { background: color-mix(in oklab, var(--bad) 18%, var(--card)); color: var(--bad); }
+.swipe-acts .icon { width: 19px; height: 19px; }
+@keyframes act-in { from { scale: .6; opacity: 0; } }
+
+/* ── Holding the + ──────────────────────────────────────────── */
+.tabbar .add .icon { transition: rotate .35s cubic-bezier(.3, 1.7, .5, 1); }
+.tabbar .add.turned .icon { rotate: 45deg; }
+#open-add { touch-action: none; }
+.quick-menu { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: none; color: var(--ink); }
+.quick-menu::backdrop { background: oklch(.12 .02 var(--h) / .5); -webkit-backdrop-filter: blur(7px); backdrop-filter: blur(7px); animation: fade-in .2s; }
+.quick-menu > div { position: absolute; left: 50%; translate: -50% 0; bottom: calc(max(10px, var(--safe-bottom) - 10px) + 82px); display: grid; gap: 9px; width: min(270px, 80vw); }
+.quick-menu button { justify-content: flex-start; gap: 13px; min-height: 54px; padding: 0 20px; border-radius: 27px; font-size: 16px; font-weight: 600; background: var(--sheen), var(--card); box-shadow: var(--rim), var(--lift); animation: rise-in .38s cubic-bezier(.3, 1.5, .5, 1) backwards; animation-delay: calc(var(--n) * 32ms); }
+.quick-menu button .icon { width: 22px; height: 22px; color: var(--accent); }
+.quick-menu button.on { background: var(--accent); color: var(--on-accent); scale: 1.04; }
+.quick-menu button.on .icon { color: inherit; }
+.quick-menu.closing { opacity: 0; transition: opacity .17s; }
+.quick-menu.closing::backdrop { opacity: 0; transition: opacity .17s; }
+@keyframes rise-in { from { translate: 0 46px; scale: .8; opacity: 0; } }
+@keyframes fade-in { from { opacity: 0; } }
+
+/* ── Pulling down ───────────────────────────────────────────── */
+.pull { position: fixed; z-index: 7; top: calc(env(safe-area-inset-top) - 34px); left: 50%; translate: -50% 0; width: 46px; height: 46px; display: grid; place-items: center; border-radius: 50%; background: var(--sheen), var(--card); box-shadow: var(--rim), 0 8px 20px -6px oklch(0 0 0 / .45); opacity: 0; pointer-events: none; transition: translate .4s cubic-bezier(.3, 1.4, .5, 1), opacity .25s, scale .3s cubic-bezier(.3, 1.8, .5, 1); }
+.pull.held { transition: scale .3s cubic-bezier(.3, 1.8, .5, 1); }
+.pull.ready, .pull.busy { scale: 1.12; }
+.pull .logo-mark { width: 32px; height: 32px; rotate: var(--turn, 0deg); }
+.pull.busy .logo-mark { animation: coin-spin .7s linear infinite; }
+@keyframes coin-spin { 50% { transform: scaleX(.08); } }

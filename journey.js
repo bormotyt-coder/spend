@@ -71,7 +71,7 @@
     });
     return strip;
   }
-  const chipRail = () => h('nav.bar-chips', { 'aria-label': 'On this page' }, bits = marks.map((m) => h('button', { onclick: () => { A.feel.tick(); go(seek(m.y)); } }, m.name)), glider = h('i.glider', { 'aria-hidden': 'true' }));
+  const chipRail = () => h('nav.bar-chips', { 'aria-label': 'On this page' }, glider = h('i.glider', { 'aria-hidden': 'true' }), bits = marks.map((m) => h('button', { onclick: () => { A.feel.tick(); go(seek(m.y)); } }, m.name)));   // the marker first, so names are painted over it
   const stepRail = (steps) => h('div.bar-steps', { 'aria-hidden': 'true' }, bits = steps.map((s) => h('i', { style: { '--w': String(Math.max(s.share, .012) * 100), '--ch': String(s.hue) } })));
 
   // ── Reading the page ───────────────────────────────────────

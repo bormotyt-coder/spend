@@ -33,6 +33,21 @@
   };
   const and = (list) => list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}` : list[0];
 
+  // Deletes a purchase, and any later payments that belong to it. Can be undone.
+  async function drop(t) {
+    const line = document.querySelector(`main [data-row="${CSS.escape(t.row.id)}"]`);
+    if (line && !A.calm()) { line.classList.add('leaving'); await new Promise(done => setTimeout(done, 240)); }
+    const later = t.split && (state.settings.debts || []).find(d => d.id === t.split.id);
+    try {
+      if (later) await A.save({ debts: state.settings.debts.filter(d => d !== later) });
+      await S.remove(t.row.id);
+    } catch (e) { if (line) line.classList.remove('leaving'); throw e; }
+    await A.refresh();
+    setTimeout(() => toast('Deleted', { label: 'Undo', async run() {
+      try { if (later) await A.save({ debts: [...(state.settings.debts || []).filter(d => d.id !== later.id), later] }); await S.add(t.row); await A.refresh(); } catch (e) { toast(`Could not restore: ${e.message}`); }
+    } }), 0);
+  }
+
   function entry(t, preset = {}) {
     const s = state.settings;
     const raw = t && t.row.raw_text;
@@ -98,6 +113,11 @@
     const about = h('p.sub.center', { id: 'about-type' });
     const plan = (total) => L.split(total, count, date.value || today(), s.cardDay || 21, s.payday);
     const mark = h('span.mark');
+    // What a price really means, and what you thought of this shop last time.
+    const heft = h('p.sub.center.private', { id: 'heft', 'aria-live': 'polite' }), sorry = h('p.heads-up', { id: 'sorry', role: 'status', hidden: true }), sorryText = h('span');
+    sorry.append(icon('thumbdown'), sorryText);
+    let worth = t ? t.worth : null;
+    const asks = t && t.kind === 'expense' && window.SpendHabits.chosen(t);
     let marked;
     function update() {
       const found = window.SpendBrands.find(where.value);
@@ -113,6 +133,10 @@
       about.textContent = ABOUT[kind] || '';
       splitBox.hidden = !(kind === 'expense' && LATER[side]);
       const total = amountFrom(amt.value, s.currency);
+      heft.textContent = !t && kind === 'expense' && total !== null && cur.value.trim().toUpperCase() === s.currency ? A.rituals.heft(total) : '';
+      const again = !t && kind === 'expense' && window.SpendHabits.regrets(A.transactions(), where.value);
+      sorry.hidden = !again;
+      if (again) sorryText.textContent = `You said “not worth it” to ${again.no} of your last ${again.of} here.`;
       const same = kind === 'expense' && total !== null && texted.find(x => x.amount === total && x.currency === cur.value.trim().toUpperCase() && Math.abs(T.daysBetween(x.date, date.value || today())) <= 1);
       already.hidden = !same;
       if (same) alreadyText.textContent = `Your bank already sent ${money(same.amount, same.currency)}${same.merchant ? ` at ${same.merchant}` : ''} (${dayName(same.date).toLowerCase()}). If it’s the same purchase, there’s no need to add it.`;
@@ -141,14 +165,16 @@
       body: [
         segmented([['expense', 'Spent'], ['refund', 'Refund'], ['income', 'Received'], t && ['ignored', 'Don’t count']].filter(Boolean), kind, (k) => { kind = k; update(); }, 'Type'),
         about,
-        h('div.big-amount', null, cur, amt), already,
+        h('div.big-amount', null, cur, amt), heft, already,
         raw && h('blockquote.private', null, raw),
         t && t.parsed.pair && h('div.split-box', { id: 'paired' }, h('p', null, 'Your bank texted this one too, so it counts once.'),
           h('button', { id: 'count-both', async onclick(ev) { const dlg = ev.currentTarget.closest('dialog'); try { await A.save({ dismissed: [...(s.dismissed || []).slice(-200), t.parsed.pair] }); dlg.close(); toast('Both count now'); } catch (e) { toast(e.message); } } }, 'They’re separate. Count both')),
         !t && !preset.merchant && usual.childElementCount > 0 && usual,
-        h('div.where', null, field('Where', where), mark), h('datalist', { id: 'known-shops' }, known),
+        h('div.where', null, field('Where', where), mark), sorry, h('datalist', { id: 'known-shops' }, known),
         h('div.paid', null, paidWith, splitBox),
-        picker.box, alwaysRow, more,
+        picker.box, alwaysRow,
+        asks && h('div.field', { id: 'worth' }, h('span', null, 'Was it worth it?'), segmented([['yes', 'Yes'], ['no', 'No'], ['', 'Can’t say']], worth === null ? '' : worth ? 'yes' : 'no', (v) => { worth = v === '' ? null : v === 'yes'; }, 'Was it worth it?')),
+        more,
         !t && h('button.link', { id: 'entry-paste', onclick(ev) { ev.currentTarget.closest('dialog').close(); paste(); } }, icon('paste'), 'Paste a bank text instead'),
       ],
       submit: 'Save',
@@ -192,6 +218,7 @@
         keep('merchant', merchant, parsed.merchant ?? '');
         keep('kind', kind, parsed.kind ?? 'expense');
         keep('note', note.value.trim(), '');
+        keep('worth', worth, null);
         if (paidFrom === (parsed.account || (raw ? s.defaultAccount : null))) delete edits.account;
         else if (parsed.account !== 'cardpay') edits.account = paidFrom;
         if (raw) keep('date', date.value, A.localDate(new Date(t.row.received_at)));
@@ -217,17 +244,7 @@
         const twin = !t && A.transactions().find(x => x.row.id === id && x.kind === 'ignored');
         toast(twin ? 'Your bank sent this one too. It counts once.' : splitting ? `Saved. ${plan(1).count} more payments are in your plan.` : 'Saved');
       },
-      remove: t && (async () => {
-        const line = document.querySelector(`main [data-row="${CSS.escape(t.row.id)}"]`);
-        if (line && !A.calm()) { line.classList.add('leaving'); await new Promise(done => setTimeout(done, 240)); }
-        const later = was && (state.settings.debts || []).find(d => d.id === was.id);
-        if (later) await A.save({ debts: state.settings.debts.filter(d => d !== later) });
-        await S.remove(t.row.id);
-        await A.refresh();
-        setTimeout(() => toast('Deleted', { label: 'Undo', async run() {
-          try { if (later) await A.save({ debts: [...(state.settings.debts || []).filter(d => d.id !== later.id), later] }); await S.add(t.row); await A.refresh(); } catch (e) { toast(`Could not restore: ${e.message}`); }
-        } }), 0);
-      }),
+      remove: t && (() => drop(t)),
     });
     if (!t && !preset.amount) amt.focus({ preventScroll: true });   // straight to the number
     return made;
@@ -845,5 +862,5 @@
     box.form.querySelector('[type=submit]').classList.add('destroy');
   }
 
-  A.sheets = { reset, entry, paste, income, readIncome, item, limit, homeLayout, watchList, ownCategory, account, shortcut, categoryPicker, money: balancesSheet, moneyForm, planRows, subRows };
+  A.sheets = { reset, entry, drop, paste, income, readIncome, item, limit, homeLayout, watchList, ownCategory, account, shortcut, categoryPicker, money: balancesSheet, moneyForm, planRows, subRows };
 })(window.App);

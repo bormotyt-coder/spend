@@ -146,6 +146,7 @@ window.App = (function () {
       note: e.note ?? '',
       at: row.received_at,
       side: e.account ?? p.account ?? '',          // which account, if known
+      worth: e.worth ?? null,                      // would you buy it again? null until you say
       split: e.bnpl || null,                       // { id, by, total, parts } for Tabby and Tamara
     };
     t.account = t.side || state.settings.defaultAccount;
@@ -235,12 +236,14 @@ window.App = (function () {
   }
   // A tick that pops after you add something.
   function burst(name = 'check') {
+    window.App.sound.play(name === 'snow' ? 'freeze' : 'add');
     if (calm()) return;
     const n = window.App.play.playing() ? h('div.burst.pet', { 'aria-hidden': 'true' }, window.App.play.portrait()) : h('div.burst', { 'aria-hidden': 'true' }, icon(name));
     layer().append(n);
     setTimeout(() => n.remove(), 900);
   }
   function confetti() {
+    window.App.sound.play('win');
     if (calm()) return;
     const box = h('div.confetti', { 'aria-hidden': 'true' }, Array.from({ length: 36 }, (_, i) => h('i', { style: {
       '--x': `${(Math.random() - .5) * 340}px`, '--y': `${-80 - Math.random() * 260}px`, '--r': `${Math.random() * 720 - 360}deg`,

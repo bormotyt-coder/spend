@@ -124,6 +124,7 @@
   document.body.append(lever);
   lever.addEventListener('click', (ev) => ev.stopPropagation());
   function tick() {
+    A.sound.play('tap');
     if (still()) return;
     try { if (navigator.vibrate) navigator.vibrate(8); else lever.click(); } catch { /* not here */ }
   }

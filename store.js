@@ -69,6 +69,8 @@
     accounts: {}, calib: null, defaultAccount: 'debit', dismissedMoney: false,
     // Bank texts: when you made the key, and the newest one you've looked over.
     keyMade: null, reviewedTo: '', dismissedAuto: false, dismissed: [], recapSeen: '',
+    // Things on ice (see habits.js), and when you last judged your purchases.
+    wishes: [], worthOn: '',
     // Bank transfers don't say who they're to: amount → category, or 'own'.
     transfers: {},
     // The game: who lives in the app and what's been won. See game.js.
@@ -112,7 +114,7 @@
       };
       await saveSettings(Object.assign({}, local, cloud, {
         rules: Object.assign({}, local.rules, cloud.rules),
-        debts: both('debts'), subs: both('subs'), goals: both('goals'), cats: both('cats'),
+        debts: both('debts'), subs: both('subs'), goals: both('goals'), cats: both('cats'), wishes: both('wishes'),
         accounts: Object.assign({}, local.accounts, cloud.accounts), calib: cloud.calib || local.calib || null,
       }));
       localStorage.removeItem(L_SETTINGS);
@@ -128,7 +130,7 @@
       check(await sb.from('spend_entries').delete().eq('user_id', user.id));
       check(await sb.from('spend_settings').delete().eq('user_id', user.id));
     }
-    for (const key of [L_ENTRIES, L_SETTINGS, L_CACHE, 'spend_setup', 'spend_hide', 'spend_talk']) localStorage.removeItem(key);
+    for (const key of [L_ENTRIES, L_SETTINGS, L_CACHE, 'spend_setup', 'spend_hide', 'spend_talk', 'spend_sound']) localStorage.removeItem(key);
   }
 
   // New Shortcut key. Only its hash is stored, so it can be shown just once.

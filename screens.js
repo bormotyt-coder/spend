@@ -205,7 +205,8 @@
         list(next.slice(0, most).map(u => row({
           lead: dueMark(u),
           title: u.name, sub: u.date < payday ? dayName(u.date) : `After payday, ${shortDate(u.date)}`, end: amount(u.amount), onclick: () => A.open(u.kind, u.id),
-        }))), next.length > most && more(`See all ${next.length}`, () => A.show('plan', { planTab: 'bills' })));
+        }))), next.length > most && more(`See all ${next.length}`, () => A.show('plan', { planTab: 'bills' })),
+        L.balances(v.all, s).debit && h('button.wide', { id: 'open-road', onclick: () => A.open('road') }, icon('flag'), 'Will it last until payday?'));
     },
     limits(v) {
       // Watched categories already show their limit on the tile.
@@ -347,7 +348,8 @@
         A.play.pickCard(),
         connectCard(),
         alertCard(v, notes, review),
-        recapCard(v),
+        A.rituals.wishCard(),
+        recapCard(v) || (!A.rituals.wishCard().length && A.rituals.worthCard()),
         !A.homeCards().includes('recent') && arrivals(v).length > 0 && HOME.recent(v),
         A.homeCards().map(id => HOME[id] && HOME[id](v)),
         v.all.length > 0 && h('nav.jump', { id: 'jump', 'aria-label': 'More' }, [
@@ -600,6 +602,8 @@
       amount(Math.round(subs + found.reduce((a, f) => a + f.amount, 0))), () => A.open('subs')]);
     const fees = sum(all.filter(t => t.category === 'fees' && t.date >= L.shiftPeriod(v.start, -5)));
     if (fees > 0) lines.push(['fees', 15, 'Bank fees & interest', 'Last six pay periods', amount(fees), () => A.open('category', 'fees')]);
+    const judged = window.SpendHabits.verdict(v.all.filter(t => T.daysBetween(t.date, today()) <= 90));
+    lines.push(['thumbdown', 330, 'Was it worth it?', judged.count ? 'What you’d take back, last 90 days' : 'Swipe through what you bought', judged.count ? amount(Math.round(judged.no.total)) : icon('right'), () => A.open('worth')]);
     return lines.length > 0 && h('section.card', { id: 'trends' }, heading('sparkles', 'Trends'),
       list(lines.map(([ic, hue, title, sub, end, onclick]) => row({ lead: h('span.badge', { style: { '--ch': String(hue) } }, icon(ic)), title, sub, end, onclick }))));
   }
@@ -722,7 +726,7 @@
         h('p.hero-message', null, v.pot === null ? 'Start with your salary or your balance.' : held ? `${periodName(v.start)}, held to what’s in your account` : `${periodName(v.start)}, after everything below`)),
         segmented([['money', 'Money'], ['bills', 'Bills & debts'], ['goals', 'Goals & limits']], state.planTab, (planTab) => { state.planTab = planTab; A.render(); }, 'Part of your plan'), A.play.strip('plan')],
       body: { money: [
-        h('div.quick', null, h('button', { id: 'try-buy', onclick: () => A.open('whatif', 'buy') }, icon('calc'), 'What if I buy…'), h('button', { id: 'try-cut', onclick: () => A.open('whatif', 'cut') }, icon('trenddown'), 'What if I cut…')),
+        h('div.quick', null, h('button', { id: 'try-buy', onclick: () => A.open('whatif', 'buy') }, icon('calc'), 'What if I buy…'), h('button', { id: 'try-cut', onclick: () => A.open('whatif', 'cut') }, icon('trenddown'), 'What if I cut…'), h('button', { id: 'try-road', onclick: () => A.open('road') }, icon('flag'), 'Road to payday'), h('button', { id: 'try-wish', onclick: () => A.open('wishes') }, icon('snow'), 'Sleep on it')),
         h('section.card', { id: 'accounts' }, heading('wallet', 'Your money'),
           balances.debit || balances.card ? list([
             balances.debit && row({ lead: h('span.badge', { style: { '--ch': '225' } }, icon('bank')), title: 'Debit account', sub: how(balances.debit), end: amount(Math.round(balances.debit.value * 100) / 100), onclick: () => A.open('account', 'debit') }),
@@ -787,6 +791,7 @@
         h('section.card', { id: 'voice' }, heading('message', 'How it talks to you'),
           segmented([['blunt', 'Blunt'], ['gentle', 'Gentle'], ['numbers', 'Numbers']], s.tone, (tone) => put({ tone }), 'Tone'),
           h('p.quote', null, (VOICE[s.tone] || VOICE.blunt).over(money(80), money(140)))),
+        h('section.card', { id: 'sounds' }, heading('volume', 'Sounds'), segmented([['off', 'Off'], ['on', '8-bit']], A.sound.on() ? 'on' : 'off', (v) => A.sound.set(v === 'on'), 'Sounds'), h('p.sub', null, 'Little beeps when you add, save and win things. Quiet when your phone is on silent.')),
         h('section.card', { id: 'yours' }, heading('sliders', 'Make it yours'), list([
           go('home', 230, 'Home screen', 'Choose the cards and their order', () => A.sheets.homeLayout()),
           go('eye', 45, 'Watch list', s.watch.map(id => category(id).name).join(', ') || 'Nothing', () => A.sheets.watchList()),

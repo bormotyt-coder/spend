@@ -223,7 +223,7 @@
   const PAGES = {
     home: ['Home', () => A.show('home')], purchases: ['Every purchase', () => A.show('activity')], insights: ['Insights', () => A.show('insights')], plan: ['Your plan', () => A.show('plan')],
     daily_amount: ['Your daily amount', () => A.open('daily')], day_by_day: ['Day by day', () => A.open('days')], pay_periods: ['All pay periods', () => A.open('periods')], biggest: ['Biggest purchases', () => A.open('biggest')],
-    debts: ['Debts & instalments', () => A.open('debts')], subscriptions: ['Subscriptions', () => A.open('subs')], goals: ['Savings goals', () => A.open('savings')], what_if: ['What if', () => A.open('whatif', 'buy')],
+    debts: ['Debts & instalments', () => A.open('debts')], subscriptions: ['Subscriptions', () => A.open('subs')], goals: ['Savings goals', () => A.open('savings')], what_if: ['What if', () => A.open('whatif', 'buy')], road_to_payday: ['Road to payday', () => A.open('road')], on_ice: ['Sleep on it', () => A.open('wishes')], worth_it: ['Was it worth it?', () => A.open('worth')],
     credit_card: ['Credit card', () => A.open('account', 'card')], debit_account: ['Debit account', () => A.open('account', 'debit')], correct_balances: ['Correct the balances', () => A.sheets.money()],
     bank_text_setup: ['Automatic purchases', () => A.sheets.shortcut()], settings: ['Settings', () => A.open('you')],
   };

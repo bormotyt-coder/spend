@@ -30,9 +30,12 @@
         ['Where the money goes', 'layers', 330, 'insights money flow categories trends shops', go.show('insights')],
         ['Pay period story', 'star', 45, 'recap summary highlights last month', () => A.story()],
         ['All pay periods', 'chart', 200, 'months compare average history', go.open('periods')],
+        ['Was it worth it?', 'thumbup', 155, 'regret swipe judge good bad waste', go.open('worth')],
         ['Biggest purchases', 'trendup', 20, 'largest expensive', go.open('biggest')],
       ]],
       ['Plan ahead', 'target', [
+        ['Road to payday', 'flag', 265, 'forecast balance last run out short future account predict', go.open('road')],
+        ['Sleep on it', 'snow', 215, 'freeze wish want wait impulse later ice cool off', go.open('wishes')],
         ['What if I buy something?', 'calc', 145, 'afford tabby tamara save up price', go.open('whatif', 'buy')],
         ['What if I cut back?', 'trenddown', 95, 'save less cancel spend year', go.open('whatif', 'cut')],
         ['Debts & instalments', 'loans', 265, 'loan tabby tamara card car debt-free', go.open('debts')],
@@ -54,6 +57,7 @@
       ]],
       ['Settings', 'sliders', [
         ['Theme & background', 'palette', 330, 'colour dark light look neon sakura pattern', go.open('you')],
+        ['Sounds', 'volume', 285, 'sound effects beep 8-bit music mute', go.open('you')],
         ['Your home screen', 'home', 230, 'cards order change layout', () => A.sheets.homeLayout()],
         ['Watch list', 'target', 15, 'keep an eye category', () => A.sheets.watchList()],
         ['How it talks to you', 'message', 200, 'tone blunt gentle voice', go.open('you')],
@@ -132,7 +136,7 @@
       ].filter(Boolean));
     }
     draw();
-    return [h('section.card', null, h('div.big-amount', null, h('span.cur', null, s.currency), price)), box];
+    return [h('section.card', null, h('div.big-amount', null, h('span.cur', null, s.currency), price), h('button.link', { id: 'wish-this', onclick: () => A.rituals.wish(null, { amount: amountFrom(price.value, s.currency) }) }, icon('snow'), 'Not sure? Sleep on it')), box];
   }
 
   function cutting() {

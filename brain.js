@@ -7,9 +7,9 @@
 // every change to your plan is shown to you first, and nothing here can delete.
 // ═══════════════════════════════════════════════════════════════
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('./parser.js'), require('./plan.js'), require('./whatif.js'));
-  else root.SpendBrain = factory(root.SpendParser, root.SpendPlan, root.SpendWhatIf);
-})(typeof self !== 'undefined' ? self : this, function (P, L, W) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./parser.js'), require('./plan.js'), require('./whatif.js'), require('./habits.js'));
+  else root.SpendBrain = factory(root.SpendParser, root.SpendPlan, root.SpendWhatIf, root.SpendHabits);
+})(typeof self !== 'undefined' ? self : this, function (P, L, W, H) {
   'use strict';
   const round = (n) => n === null || n === undefined ? null : Math.round(n * 100) / 100 + 0;
   const days = (a, b) => (Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 864e5;
@@ -106,10 +106,11 @@ If they seem to be in real money trouble, drop the act, be kind, and mention tha
     tool('save_goal', 'Adds a savings goal, changes one if you give its id, or records money put into one. They confirm it.', {
       id: str('Only for an existing goal.'), name: str('What it’s for.'), target: num('How much in total.', { exclusiveMinimum: 0 }), by: date('When it’s needed.'), saved: num('Already saved, for a new goal.', { minimum: 0 }), put_in: num('Money being put in now, for an existing goal.', { exclusiveMinimum: 0 }),
     }),
+    tool('sleep_on_it', 'Puts something they’re tempted to buy on ice. The app asks them again when the wait is over. Suggest it when they’re unsure about something they don’t need. They confirm it.', { name: str('What it is.'), price: num('The full price.', { exclusiveMinimum: 0 }), days: { type: 'integer', description: 'How long to wait. 3 if left out.', minimum: 1, maximum: 60 } }, ['name', 'price']),
     tool('set_income', 'Changes the salary, or what’s set aside each pay period. They confirm it.', { salary: num('Each payday.', { exclusiveMinimum: 0 }), savings: num('Moved to savings each payday.', { minimum: 0 }), bills: num('Utilities and phone.', { minimum: 0 }), family: num('Money sent home.', { minimum: 0 }) }),
     tool('change_app', 'Changes how the app looks and talks, or the watched categories. They confirm it.', { theme: str('Colours.', { enum: THEMES }), mode: str('Light or dark.', { enum: ['auto', 'light', 'dark'] }), tone: str('How the app talks.', { enum: ['blunt', 'gentle', 'numbers'] }), watch: list('The full list of watched category ids.', { type: 'string' }) }),
     tool('open_page', 'Puts a button in the chat that opens a page of the app. Use it when they ask to see something, or need to do something you can’t.', {
-      page: str('The page.', { enum: ['home', 'purchases', 'insights', 'plan', 'daily_amount', 'day_by_day', 'pay_periods', 'biggest', 'debts', 'subscriptions', 'goals', 'what_if', 'credit_card', 'debit_account', 'correct_balances', 'bank_text_setup', 'settings', 'one_debt', 'one_subscription', 'one_goal', 'one_category'] }), id: str('For the pages that start with one_.'),
+      page: str('The page.', { enum: ['home', 'purchases', 'insights', 'plan', 'daily_amount', 'day_by_day', 'pay_periods', 'biggest', 'debts', 'subscriptions', 'goals', 'what_if', 'credit_card', 'debit_account', 'correct_balances', 'bank_text_setup', 'settings', 'road_to_payday', 'on_ice', 'worth_it', 'one_debt', 'one_subscription', 'one_goal', 'one_category'] }), id: str('For the pages that start with one_.'),
     }, ['page']),
   ];
   const READS = ['find_purchases', 'totals', 'what_if_buy', 'what_if_cut'];
@@ -148,7 +149,7 @@ If they seem to be in real money trouble, drop the act, be kind, and mention tha
   // c: { items, settings, today, categories }
   const periodItems = (c, start) => c.items.filter(t => t.date >= start && t.date < L.shiftPeriod(start, 1));
   const purchase = (t) => Object.assign({ id: short(t.row.id), date: t.date, shop: t.merchant || '(no name)', amount: round(t.amount) }, t.currency && { currency: t.currency }, { category: t.category },
-    t.kind !== 'expense' && { kind: t.kind }, t.account && { paid_with: t.account === 'cardpay' ? 'card bill payment' : t.account }, t.note && { note: t.note }, t.split && { split: `${SPLITS[t.split.by]}, ${t.split.parts} payments, ${t.split.total} in all` });
+    t.kind !== 'expense' && { kind: t.kind }, t.account && { paid_with: t.account === 'cardpay' ? 'card bill payment' : t.account }, t.note && { note: t.note }, t.worth !== null && t.worth !== undefined && { worth_it: t.worth }, t.split && { split: `${SPLITS[t.split.by]}, ${t.split.parts} payments, ${t.split.total} in all` });
   function byCategory(list) {
     const by = {};
     for (const t of list.filter(spends)) by[t.category] = (by[t.category] || 0) + (t.kind === 'refund' ? -t.value : t.value);
@@ -156,7 +157,7 @@ If they seem to be in real money trouble, drop the act, be kind, and mention tha
   }
   function snapshot(c) {
     const s = c.settings, start = L.periodStart(c.today, s.payday), now = periodItems(c, start).filter(t => t.date <= c.today), st = L.today(now, s, c.today), aside = L.asides(s, start), live = L.balances(c.items, s), bill = L.cardBill(c.items, s, c.today);
-    const status = (d) => L.debtStatus(d, c.today);
+    const status = (d) => L.debtStatus(d, c.today), road = H.road(c.items, s, c.today, 'usual', 4), said = H.verdict(c.items.filter((t) => days(t.date, c.today) <= 90));
     return {
       today: c.today, weekday: new Date(`${c.today}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'UTC' }), currency: s.currency,
       pay_period: { from: start, to: L.addDays(L.shiftPeriod(start, 1), -1), days_left_with_today: days(c.today, L.shiftPeriod(start, 1)) },
@@ -168,6 +169,9 @@ If they seem to be in real money trouble, drop the act, be kind, and mention tha
       debts: (s.debts || []).map(d => ({ d, x: status(d) })).filter(({ x }) => x.left).map(({ d, x }) => ({ id: d.id, name: d.name, type: d.type, each: d.amount, payments_left: x.left, still_to_pay: round(x.remaining), next: x.nextDue, last: x.end })),
       subscriptions: (s.subs || []).map(x => ({ id: x.id, name: x.name, price: x.amount, every: x.every, next: L.occurrences(x, c.today, L.addDays(c.today, 400))[0] || null })),
       goals: (s.goals || []).map(g => ({ id: g.id, name: g.name, target: g.target, saved: round(L.goalSaved(g)), needed_by: g.by || null })),
+      debit_forecast_at_their_usual_pace: road && { lowest: round(road.low.balance), lowest_on: road.low.date, runs_out_on: road.under, day_before_payday: round(road.eve), after_payday_bills: round(road.end) },
+      on_ice: H.waiting(s).map(w => ({ name: w.name, price: w.amount, ask_again_on: w.until })),
+      worth_it_last_90_days: said.count ? { worth_it: said.yes.total, not_worth_it: said.no.total, let_down_most_by: said.no.shops.slice(0, 3).map(x => `${x.name} (${x.count})`) } : null,
       due_in_30_days: L.upcoming(s, c.today, 30).map(u => ({ date: u.date, name: u.name, amount: u.amount })),
       latest_purchases: c.items.filter(t => ['expense', 'refund', 'review'].includes(t.kind)).slice(0, 12).map(purchase),
       categories: Object.fromEntries(c.categories.map(x => [x.id, `${x.name}${L.FIXED.some(([id]) => id === x.id) ? ' (set_aside)' : ''}`])),
@@ -354,6 +358,12 @@ If they seem to be in real money trouble, drop the act, be kind, and mention tha
       if (!old) v.since = L.periodStart(c.today, s.payday);
       if (old && lines.length === 1 && v.name === old.name) return { error: 'Say what to change.' };
       return { lines, settings: put('goals', v), done: 'Goal saved. No real money has moved.' };
+    }
+
+    if (name === 'sleep_on_it') {
+      const what = input.name.trim().slice(0, 40), until = L.addDays(c.today, input.days || 3);
+      if (!what) return { error: 'It needs a name.' };
+      return { lines: [`Put ${what}, ${say(input.price)}, on ice`, `Ask again ${c.day(until)}`], settings: put('wishes', { id: c.newId(), name: what, amount: input.price, on: c.today, until, state: 'waiting' }), done: `On ice until ${until}.` };
     }
 
     if (name === 'set_income') {

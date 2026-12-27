@@ -116,11 +116,13 @@
       const first = all[all.length - 1].date, dates = [...new Set(spent.map(t => t.date))].sort();
       const every = dates.length > 2 ? Math.round(T.daysBetween(dates[0], dates[dates.length - 1]) / (dates.length - 1)) : null;
       const sub = (state.settings.subs || []).find(x => all.some(t => L.names(x, `${t.merchant} ${t.row.raw_text || ''}`) && t.category === 'subs'));
+      const sorry = window.SpendHabits.regrets(v.all, all[0].merchant);
       const avg = spent.length ? total / spent.length : 0, year = every && every < 60 ? avg * 365 / Math.max(1, every) : null;
       return {
         head: [top(name, mark(all[0].merchant, c.id)), big(v.current ? 'This pay period' : periodName(v.start), counting(`shop-${key}`, here), `${money(total)} since ${shortDate(first)}`)],
         body: [
-          says(year >= 500 ? `About every ${every === 1 ? 'day' : `${every} days`}. At this rate that’s ${whole(year)} a year.` : spent.length === 1 ? 'Only been here once.' : null, year >= 5000 ? 'worried' : 'calm'),
+          sorry && says(`You said “not worth it” to ${sorry.no} of your last ${sorry.of} here.`, 'worried'),
+          !sorry && says(year >= 500 ? `About every ${every === 1 ? 'day' : `${every} days`}. At this rate that’s ${whole(year)} a year.` : spent.length === 1 ? 'Only been here once.' : null, year >= 5000 ? 'worried' : 'calm'),
           facts(['Visits', String(spent.length)], ['Average', amount(Math.round(avg))], every && ['Every', every === 1 ? 'day' : plural(every, 'day')]),
           history(v, pick),
           card('filed', 'tag', 'Filed under', list([row({ lead: badge(c), title: c.name, sub: 'See everything in this category', end: icon('right'), onclick: () => A.open('category', c.id) }),

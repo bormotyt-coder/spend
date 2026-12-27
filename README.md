@@ -12,6 +12,13 @@ A spending tracker for iPhone, fed by bank text messages.
   debt, subscription, goal and transaction, by name or by what you'd call it.
 - **What if:** what a purchase does to your daily amount if you pay now, split it
   or save up, and what cutting back is worth over a year (`whatif.js`).
+- **Road to payday:** what your debit account will hold each day until payday,
+  and what's left once the salary lands and the bills go. Three versions: on
+  plan, as usual, and buying nothing.
+- **Sleep on it:** freeze something you want. The app asks again when the wait is
+  over and adds up what you skipped.
+- **Was it worth it?** Swipe through recent purchases. Shops you keep regretting
+  are flagged the next time you add one. Offered on Home once a week.
 - **Pay period story:** a swipeable recap, offered in the week after payday and
   always there under Insights.
 - **Activity:** every transaction by day, with search and category filters, or a
@@ -143,6 +150,12 @@ are the interface; `sw.js` lets the app open offline.
 ## Motion
 
 `feel.js` holds everything physical: cards on springs, pages sliding over each other, markers that glide, and the tick on tab taps. All of it is off when Reduce Motion is on.
+
+## Shortcuts
+`touch.js`: swipe a purchase left to file or delete it, hold the + for more ways
+to add, pull a page down to check for new purchases. 8-bit sounds are off until
+you turn them on in You; that choice stays on the phone. Everything can also be
+reached by tapping.
 
 ## Talking to your character
 

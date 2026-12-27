@@ -66,8 +66,15 @@ arrives (setup, or Plan → Accounts).
   and what the account can actually cover.
 - The card bill is set aside on the next statement day. Card purchases already
   logged are not set aside a second time.
-- The balances shown afterwards are estimates from your texts and entries. Type
-  them in again to correct them.
+- Debit card and account texts say what's left, so the debit balance follows the
+  last one exactly. Credit card texts give the available limit, which shows how
+  much what you owe has changed since you entered it. In between, the balances
+  are estimates; type a new one any time to correct them.
+- Money that leaves the account without a text shows up as a gap between two
+  balances. Home asks what it was once a second text agrees.
+- A salary text up to five days before payday starts the pay period that day.
+- Home also asks who a bank transfer was for (remembered by amount), and points
+  out loans, due dates and Tabby or Tamara purchases your plan doesn't have.
 
 ## Starting over
 

@@ -78,7 +78,7 @@
     const order = Object.keys(TABS), was = order.indexOf(root()), will = order.indexOf(tab);
     state.trail = [];
     state.tab = tab;
-    Object.assign(state, { category: null, day: null, query: '' }, filter);
+    Object.assign(state, { category: null, account: null, day: null, query: '' }, filter);
     enter(was === will || was < 0 || will < 0 ? '' : will > was ? 'next' : 'prev');
     $('screen').scrollTop = 0;
     A.render(true);
@@ -86,8 +86,8 @@
 
   // Go into something, keeping your place. Also works with the swipe-back gesture.
   A.open = (name, id) => {
-    const { tab, page, period, day, category: cat, query, planTab, listView } = state;
-    state.trail.push({ tab, page, period, day, category: cat, query, planTab, listView, top: $('screen').scrollTop });
+    const { tab, page, period, day, category: cat, account, query, planTab, listView } = state;
+    state.trail.push({ tab, page, period, day, category: cat, account, query, planTab, listView, top: $('screen').scrollTop });
     if (A.screens[name]) state.tab = name; else Object.assign(state, { tab: 'page', page: { name, id } });
     history.pushState({ spend: state.trail.length }, '');
     enter('in');

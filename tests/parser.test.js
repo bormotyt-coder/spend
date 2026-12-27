@@ -168,4 +168,43 @@ test('Dhs with a full stop', () => {
   assert.deepStrictEqual([r.kind, r.amount, r.merchant, r.account], ['expense', 45, 'TALABAT', 'card']);
 });
 
+test('reads what is left: a balance for debit, a limit for credit', () => {
+  is('Purchase of AED 20.00 with Debit Card ending 1111 at BLUE DOOR, DUBAI. Avl Balance is AED 980.00.', { kind: 'expense', account: 'debit', balance: 980, limit: undefined });
+  is('Purchase of AED 20.00 with Credit Card ending 2222 at THE BLUE DOOR, DUBAI. Avl Cr. Limit is AED 9,980.00', { account: 'card', merchant: 'THE BLUE DOOR', limit: 9980, balance: undefined });
+  is('AED 70.00 has been credited to your account 111XXX towards instant transfer. The available balance is AED 1,050.00.', { kind: 'income', balance: 1050 });
+  is('Purchase of AED 50.00 with Debit Card ending 1111 at BLUE DOOR, LONDON. Avl Balance is AED 900.00. Pls refer stmt for exact amt.', { kind: 'expense', approx: true, balance: 900 });
+});
+
+test('Tabby and Tamara paid by card transfer are spending', () => {
+  is('Funds Transfer of AED 120.50 has been made using your Debit Card ending 1111 at Tamara. Your current balance is AED 800.00.', { kind: 'expense', amount: 120.5, merchant: 'Tamara', account: 'debit', balance: 800 });
+});
+
+test('both reports of a card payment are the card payment', () => {
+  is('AED 1,234.56 has been deducted from your account 111XXX towards payment of your Credit Card ending 2222.', { kind: 'ignored', account: 'cardpay', amount: 1234.56 });
+  is('Payment of AED 1234.56 towards your Credit Card ending 2222 on 21/12/2026 was received through Online Banking. Your available limit is AED 9,000.00.', { kind: 'ignored', account: 'cardpay', limit: 9000 });
+});
+
+test('a bank transfer asks who it was for', () => {
+  is('AED 900.00 has been deducted from your account 111XXX for issuance of Telegraphic Transfer. The available balance is AED 100.00.', { kind: 'review', transfer: true, amount: 900, balance: 100 });
+  is('Purchase of AED 9.00 with Debit Card ending 1111 at WIRE TRANSFER CAFE, DUBAI', { kind: 'expense', transfer: undefined });
+});
+
+test('reminders, statements, approvals and adverts move no money', () => {
+  const due = P.parse('Your installment of AED 700.00 for your AUTO LOAN No. 1XXX1 is due on 24/12/2026. Please ensure sufficient funds are available.');
+  assert.deepStrictEqual([due.kind, due.amount, due.due], ['ignored', 700, { name: 'auto loan', date: '2026-12-24' }]);
+  const st = P.parse('Credit Card Mini Stmt for Card ending 2222: Statement date 20/12/26. Total Amt Due AED 1234.56, Due Date 14/01/27. Min Amt Due AED .00');
+  assert.deepStrictEqual([st.kind, st.statement], ['ignored', { total: 1234.56, date: '2026-12-20', due: '2027-01-14' }]);
+  is('A payment on your card needs your confirmation. Please log in to your app.', { kind: 'ignored' });
+  is('Win up to AED 500 cashback when you shop now. T&Cs apply.', { kind: 'ignored' });
+  is('Please disregard the SMS you received between 19 and 20 December.', { kind: 'ignored' });
+  is('AED 20 cashback has been credited to your account 111XXX', { kind: 'refund', amount: 20 });
+});
+
+test('salary is marked, subscriptions beat the shop they belong to', () => {
+  is('Salary of AED 9,000.00 has been credited into your account 111XXX.', { kind: 'income', salary: true });
+  assert.strictEqual(P.categorize('TALABAT PRO', {}), 'subs');
+  assert.strictEqual(P.categorize('noon one', {}), 'subs');
+  assert.strictEqual(P.categorize('TALABAT', {}), 'delivery');
+});
+
 console.log(`\n${passed} passed${process.exitCode ? ', some FAILED' : ''}`);

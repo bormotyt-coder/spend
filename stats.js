@@ -97,9 +97,119 @@
     return found;
   }
 
+  // The same text twice, sent by your iPhone and pasted by you: the words match
+  // down to the balance. The one your iPhone sent stays.
+  function copies(items) {
+    const seen = new Map(), own = (t) => (t.row.source === 'sms' ? 0 : 2) + (Object.keys(t.row.edits || {}).length ? 0 : 1);
+    for (const t of items) {
+      const p = t.parsed || {};
+      if (!t.row.raw_text || (p.balance === undefined && p.limit === undefined)) continue;
+      const key = t.row.raw_text.replace(/\s+/g, ' ').trim(), other = seen.get(key);
+      if (!other) { seen.set(key, t); continue; }
+      const extra = own(t) < own(other) ? other : t;
+      seen.set(key, extra === t ? other : t);
+      extra.kind = 'ignored';
+      extra.parsed = Object.assign({}, extra.parsed, { reason: 'Same text twice', copy: true });
+    }
+  }
+
+  // For a purchase from abroad the text gives the shop's price, but the balance
+  // after it shows what really left, with the bank's fee.
+  function realAmounts(items, home) {
+    const last = {};
+    const ordered = items.filter(t => !t.parsed.copy && t.amount !== null && ['debit', 'card', 'cardpay'].includes(t.account)).sort((a, b) => a.at < b.at ? -1 : a.at > b.at ? 1 : 0);
+    for (const t of ordered) {
+      if (t.account === 'cardpay') { delete last.debit; delete last.card; continue; }
+      const p = t.parsed, left = t.account === 'debit' ? p.balance : p.limit;
+      if (left === undefined || p.reading !== (home || t.currency)) { delete last[t.account]; continue; }
+      const took = Math.round((last[t.account] - left) * 100) / 100;
+      if (t.kind === 'expense' && t.currency !== p.reading) {
+        // Priced in another currency: what left the account is the real cost.
+        if (took > 0 && (t.value === null || Math.abs(took - t.value) <= t.value * 0.08)) t.value = took;
+      } else if (p.approx && t.kind === 'expense' && t.amount === p.amount && took > t.value && took <= t.value * 1.08) {
+        t.fee = Math.round((took - t.value) * 100) / 100;
+        t.amount = t.value = took;
+      }
+      last[t.account] = left;
+    }
+  }
+
+  // A subscription charges once each time it renews. Something else you buy there
+  // at a similar price is an ordinary purchase.
+  function renewal(sub, date, settings) {
+    if (!sub.next) return null;
+    const near = L.occurrences(sub, L.addDays(date, -190), L.addDays(date, 191)).map(on => ({ on, off: Math.abs(daysBetween(on, date)) })).sort((a, b) => a.off - b.off)[0];
+    // Statement day is what you get when you didn't say, so it proves nothing.
+    return near && Object.assign(near, { wrong: near.off > 10 && Number(sub.next.slice(8)) !== (settings.cardDay || 21) });
+  }
+  function onePerCycle(items, settings) {
+    const best = new Map();
+    const plain = (t) => { t.commit = null; if (!(t.row.edits || {}).category) t.category = P.categorize(t.merchant, settings.rules, t.row.raw_text); };
+    for (const t of items) {
+      if (!t.commit || t.commit.ids.length !== 1 || t.commit.category !== 'subs' || t.kind !== 'expense') continue;
+      const sub = (settings.subs || []).find(x => x.id === t.commit.ids[0]);
+      const near = sub && renewal(sub, t.date, settings);
+      if (!near) continue;
+      if (near.wrong) { plain(t); continue; }
+      const key = `${sub.id}:${near.on}`, other = best.get(key);
+      if (!other || near.off < other.off) { if (other) plain(other.t); best.set(key, { t, off: near.off }); } else plain(t);
+    }
+  }
+
+  // The payment for `item` in [from, to), if a text showed it: its date, or null.
+  // Banks sometimes take a loan instalment in two goes.
+  function seen(items, item, from, to) {
+    const here = items.filter(t => t.kind === 'expense' && t.value !== null && t.date >= from && t.date < to);
+    const hit = here.filter(t => t.commit && t.commit.ids.includes(item.id)).map(t => t.date).sort().pop();
+    if (hit) return hit;
+    if (item.type !== 'loan') return null;
+    const parts = here.filter(t => !t.commit && L.LOAN_RE.test(t.row.raw_text || ''));
+    for (const a of parts) for (const b of parts) if (a !== b && Math.abs(a.value + b.value - item.amount) < 0.015) return a.date > b.date ? a.date : b.date;
+    return null;
+  }
+
+  // Things the texts reveal that your plan doesn't know. Each has a key, so once
+  // answered it stays answered.
+  function clues(items, settings, today) {
+    const no = new Set(settings.dismissed || []), out = [], debts = settings.debts || [];
+    const lately = (t, days) => daysBetween(t.date, today) <= days && !t.parsed.copy;
+    const near = (a, b, by) => Math.abs(a - b) <= b * by;
+    const add = (kind, key, more) => { if (!no.has(key) && !out.some(x => x.key === key)) out.push(Object.assign({ kind, key }, more)); };
+    for (const t of items) if (t.kind === 'review' && t.parsed.transfer && lately(t, 45)) add('transfer', `transfer:${t.row.id}`, { t });
+    for (const g of L.gaps(items, settings)) if (daysBetween(g.to, today) <= 14) add('gap', g.key, g);
+    const pay = items.filter(t => t.kind === 'income' && t.parsed.salary && t.value !== null && lately(t, 35))[0];
+    if (pay && settings.salary !== pay.value) add('salary', `salary:${pay.value}`, { amount: pay.value });
+    for (const t of items) {
+      const due = t.parsed.due;
+      if (!due || t.value === null || !lately(t, 40) || due.date < t.date) continue;
+      const loan = debts.find(d => d.type === 'loan' && near(t.value, d.amount, 0.01)), day = Number(due.date.slice(8));
+      if (!loan) add('loan', `loan:${t.value}`, { name: due.name, amount: t.value, date: due.date });
+      else if (loan.next && L.debtStatus(loan, today).left && Number(loan.next.slice(8)) !== day) add('day', `day:${loan.id}:${day}`, { loan, day });
+    }
+    for (const t of items) {
+      const by = /\b(tabby|tamara)\b/i.exec(t.merchant || '');
+      if (!by || t.kind !== 'expense' || t.split || t.commit || t.fee || !lately(t, 14) || (t.row.edits || {}).category || !/\bpurchase\b/i.test(t.row.raw_text || '')) continue;
+      add('split', `split:${t.row.id}`, { t, by: by[1].toLowerCase() });
+    }
+    return out;
+  }
+
+  // The newest card statement your bank texted, and whether it's been paid.
+  function statement(items) {
+    const t = items.filter(x => x.parsed.statement && x.parsed.statement.total > 0)[0];
+    if (!t) return null;
+    const { total, date, due } = t.parsed.statement, on = date || t.date;
+    const paid = items.filter(x => x.account === 'cardpay' && x.value !== null && x.date >= on);
+    const full = paid.filter(x => x.value >= total - 0.015).pop();
+    return { total, date: on, due, paid: full ? full.date : null };
+  }
+
   // One purchase can be reported more than once. Marks the extra copy as not
   // counted, unless you chose its type yourself. Changes the items it is given.
   function tidy(items, settings) {
+    copies(items);
+    realAmounts(items, (settings || {}).currency);
+    onePerCycle(items, settings || {});
     const done = new Set(), no = new Set((settings || {}).dismissed || []);
     const text = (t) => t.row.raw_text || '';
     const mine = (t) => ((t.row.edits || {}).kind !== undefined);
@@ -110,6 +220,11 @@
       const twin = items.find(t => !t.split && live(t) && !mine(t) && text(t).toLowerCase().includes(p.split.by)
         && Math.abs(t.value - p.value) <= Math.max(1, p.value * 0.05) && Math.abs(daysBetween(p.date, t.date)) <= 3);
       if (twin) drop(twin, 'First payment, already counted');
+    }
+    // A shop checking your card takes a small amount and gives it straight back.
+    for (const r of items.filter(t => t.kind === 'refund' && t.value !== null && t.value <= 5 && !mine(t) && P.merchantKey(t.merchant))) {
+      const twin = items.find(t => live(t) && !mine(t) && t.value === r.value && P.merchantKey(t.merchant) === P.merchantKey(r.merchant) && Math.abs(daysBetween(t.date, r.date)) <= 2);
+      if (twin) { drop(twin, 'Card check, given back'); drop(r, 'Card check, given back'); }
     }
     // The same tap seen by Apple Pay and by the bank.
     for (const w of items.filter(t => t.parsed.wallet && live(t))) {
@@ -165,7 +280,7 @@
     const no = new Set(settings.dismissed || []);
     return (settings.subs || []).filter(s => !s.varies).map(sub => {
       const t = items.filter(x => x.kind === 'expense' && x.value > sub.amount * 1.05 && x.value <= sub.amount * 1.6
-        && daysBetween(x.date, today) <= 35 && L.names(sub, `${x.merchant} ${x.row.raw_text || ''}`)
+        && !(renewal(sub, x.date, settings) || {}).wrong && daysBetween(x.date, today) <= 35 && L.names(sub, `${x.merchant} ${x.row.raw_text || ''}`)
         && !L.matchCommitment(settings, `${x.merchant} ${x.row.raw_text || ''}`, x.value)).sort((a, b) => b.date.localeCompare(a.date))[0];
       return t && { key: `${sub.id}:${t.value}`, sub, now: t.value };
     }).filter(r => r && !no.has(r.key));
@@ -295,8 +410,10 @@
   function charges(items, sub) {
     const list = items.filter(t => t.kind === 'expense' && t.value > 0 && L.names(sub, `${t.merchant} ${t.row.raw_text || ''}`)
       && t.value >= sub.amount * 0.5 && t.value <= sub.amount * 1.6).sort((a, b) => b.date.localeCompare(a.date));
-    return { list, last: list.length ? list[0].date : null, total: list.reduce((a, t) => a + t.value, 0) };
+    // Billed together with others: the date is useful, the amount isn't.
+    const shared = items.filter(t => t.commit && t.commit.ids.length > 1 && t.commit.ids.includes(sub.id)).map(t => t.date);
+    return { list, last: [...list.map(t => t.date), ...shared].sort().pop() || null, total: list.reduce((a, t) => a + t.value, 0) };
   }
 
-  return { progress, settle, charges, daysBetween, days, streak, pace, shops, repeating, tidy, doubles, rises, recap, story, flow, goalPace, debtLine };
+  return { seen, clues, statement, progress, settle, charges, daysBetween, days, streak, pace, shops, repeating, tidy, doubles, rises, recap, story, flow, goalPace, debtLine };
 });

@@ -139,7 +139,8 @@
       const owed = open.reduce((n, { x }) => n + x.remaining, 0), last = open.length ? open[open.length - 1].x.end : null;
       const bill = !only && (s.debts || []).find(d => d.id === 'card-bill');
       const due = all.concat(bill ? [{ d: bill }] : []).flatMap(({ d }) => L.occurrences(d, start, end).map(on => ({ d, on }))).sort((a, b) => a.on.localeCompare(b.on));
-      const dueTotal = due.reduce((n, x) => n + x.d.amount, 0), paid = due.filter(x => x.on < today()).reduce((n, x) => n + x.d.amount, 0);
+      for (const x of due) { x.seen = x.d.id === 'card-bill' ? null : T.seen(v.all, x.d, start, end); x.done = !!x.seen || x.on < today(); }
+      const dueTotal = due.reduce((n, x) => n + x.d.amount, 0), paid = due.filter(x => x.done).reduce((n, x) => n + x.d.amount, 0);
       const span = last ? Math.max(1, T.daysBetween(today(), last)) : 1;
       const kinds = Object.keys(TYPES).map(k => [k, open.filter(({ d }) => d.type === k).reduce((n, { x }) => n + x.remaining, 0)]).filter(([, n]) => n > 0);
       if (!all.length && !bill) {
@@ -151,8 +152,8 @@
           says(!open.length ? 'All clear. Not a dirham owed.' : `${open[0].d.name} is next to finish, in ${monthYear(open[0].x.end)}. That frees up ${money(open[0].d.amount)} ${EVERY[open[0].d.every] || EVERY.month}.`, open.length ? 'calm' : 'happy'),
           open.length > 0 && facts(['This period', amount(dueTotal)], ['Still going', String(open.length)], s.salary && ['Of salary', `${Math.round(dueTotal / s.salary * 100)}%`]),
           due.length > 0 && card('due', 'calendar', 'This pay period', h('p.sub.private', null, paid >= dueTotal ? 'All paid.' : `${money(dueTotal - paid)} still to go out.`), meter(paid / dueTotal),
-            list(due.map(({ d, on }) => row({ lead: debtMark(d), title: d.name, sub: on < today() ? `Paid ${shortDate(on)}` : `Due ${midway(on)}`,
-              end: h('span.end', null, amount(d.amount), on < today() && h('span.status.ok', null, icon('check'), 'Paid')), onclick: () => d.id === 'card-bill' ? A.open('account', 'card') : A.open('debt', d.id) })))),
+            list(due.map(({ d, on, seen, done }) => row({ lead: debtMark(d), title: d.name, sub: seen ? `Left your account ${shortDate(seen)}` : done ? `Paid ${shortDate(on)}` : `Due ${midway(on)}`,
+              end: h('span.end', null, amount(d.amount), done && h('span.status.ok', null, icon('check'), 'Paid')), onclick: () => d.id === 'card-bill' ? A.open('account', 'card') : A.open('debt', d.id) })))),
           open.length > 0 && card('countdown', 'trenddown', 'Countdown', debtChart(all.map(({ d }) => d), true)),
           open.length > 0 && card('timeline', 'layers', 'When each one ends', h('div.gantt', null, open.map(({ d, x }) => h('button.gantt-row', { 'data-id': d.id, onclick: () => A.open('debt', d.id) },
             h('span.gantt-name', null, h('b', null, d.name), h('span.sub', null, monthYear(x.end))),
@@ -170,7 +171,7 @@
       if (!d) return null;
       if (d.id === 'card-bill') return PAGES.account('card');
       const v = view(), x = L.debtStatus(d, today()), p = T.progress(d, today()), dates = L.occurrences(d, d.next, '9999-12-31');
-      const seen = v.all.filter(t => ['expense', 'refund'].includes(t.kind) && (t.split && t.split.id === d.id || L.matchCommitment({ debts: [d] }, `${t.merchant} ${t.row.raw_text || ''}`, t.value)));
+      const seen = v.all.filter(t => ['expense', 'refund'].includes(t.kind) && (t.split && t.split.id === d.id || (t.commit && t.commit.ids.includes(d.id))));
       const at = Math.max(0, p.paid - 1), shown = dates.slice(at, at + 6);
       const kind = d.split ? `${TYPES_BY[d.match]} purchase` : TYPES[d.type] || 'Debt';
       const purchase = d.split && v.all.find(t => t.split && t.split.id === d.id);
@@ -329,22 +330,28 @@
 
     // ── Accounts and pay periods ─────────────────────────────
     account(kind) {
-      const v = view(), s = state.settings, b = L.balances(v.all, s)[kind], from = (s.accounts || {})[kind], card_ = kind === 'card';
+      const v = view(), s = state.settings, b = L.balances(v.all, s)[kind], card_ = kind === 'card';
       const update = h('button.wide', { id: 'edit-money', onclick: () => A.sheets.money() }, icon('refresh'), 'Correct the balance');
       const name = card_ ? 'Credit card' : 'Debit account';
-      if (!b) return { head: [top(name)], body: [empty(card_ ? 'card' : 'bank', 'No balance yet', 'Tell me what it says now, and I’ll keep it up to date from your bank texts.', h('button', { onclick: () => A.sheets.money() }, 'Add it'))] };
-      const moved = v.all.filter(t => t.at > from.at && t.value !== null && (t.account === kind || t.account === 'cardpay') && t.kind !== 'review' && (t.kind !== 'ignored' || t.account === 'cardpay'));
+      if (!b) return { head: [top(name)], body: [empty(card_ ? 'card' : 'bank', 'No balance yet', card_ ? 'Tell me what you owe now, once. After that your bank texts keep it right.' : 'It fills itself in from your next bank text, or tell me what it says now.', h('button', { onclick: () => A.sheets.money() }, 'Add it'))] };
+      const base = b.base, since = base ? base.at : '';
+      const moved = v.all.filter(t => t.at > since && !t.parsed.copy && t.value !== null && (t.account === kind || t.account === 'cardpay') && t.kind !== 'review' && (t.kind !== 'ignored' || t.account === 'cardpay'));
       const out = sum(moved.filter(t => t.kind === 'expense' && t.account === kind)), back = sum(moved.filter(t => ['income', 'refund'].includes(t.kind) && t.account === kind));
       const bill = (s.debts || []).find(d => d.id === 'card-bill'), here = v.items.filter(t => t.account === kind && t.kind === 'expense' && t.value !== null);
-      const top5 = T.shops(here).slice(0, 5);
+      const top5 = T.shops(here).slice(0, 5), st = card_ ? T.statement(v.all) : null;
+      const now = Math.round(b.value * 100) / 100, line = (text, n, cls = '') => h(`div.sum-row${cls}`, null, h('span', null, text), amount(n));
+      const other = base ? Math.round((now - base.balance - (card_ ? out - back : back - out)) * 100) / 100 : 0;
       return {
-        head: [top(name, disc(card_ ? 'card' : 'bank', card_ ? 15 : 225)), big(card_ ? 'Owed now' : 'In the account now', counting(`bal-${kind}`, Math.round(b.value)), `Estimated from ${midway(from.date)}`)],
+        head: [top(name, disc(card_ ? 'card' : 'bank', card_ ? 15 : 225)), big(card_ ? 'Owed now' : 'In the account now', counting(`bal-${kind}`, Math.round(b.value)), b.exact ? `From your bank’s text, ${A.ago(b.at)}` : b.read ? `Your bank’s last text, ${A.ago(b.at)}, plus what came after` : `Estimated from ${midway(b.date)}`)],
         body: [
-          says(card_ ? (bill ? `${money(bill.amount)} leaves on ${shortDate(bill.next)}. It’s in your plan.` : null) : b.value < 0 ? 'That can’t be right. Check the balance in your bank app.' : null, b.value < 0 && !card_ ? 'worried' : 'calm'),
-          card('moves', 'refresh', 'How it got here', h('div.sum', null, h('div.sum-row', null, h('span', null, `You said, ${shortDate(from.date)}`), amount(from.balance)), h('div.sum-row', null, h('span', null, card_ ? 'Bought since' : 'Spent since'), amount(card_ ? out : -out)),
-            back > 0 && h('div.sum-row', null, h('span', null, card_ ? 'Refunded' : 'Came in'), amount(card_ ? -back : back)), h('div.sum-row.total', null, h('span', null, 'Now, about'), amount(Math.round(b.value * 100) / 100))), update),
+          says(card_ ? (bill && bill.next >= today() ? `${money(bill.amount)} leaves on ${shortDate(bill.next)}. It’s in your plan.` : null) : b.value < 0 ? 'That can’t be right. Check the balance in your bank app.' : null, b.value < 0 && !card_ ? 'worried' : 'calm'),
+          st && card('statement', 'receipt', 'Last statement', h('div.sum', null, line(shortDate(st.date), st.total)),
+            h(`p.sub${st.paid ? '.better' : ''}`, null, st.paid ? `Paid in full on ${shortDate(st.paid)}.` : st.due ? `Due by ${shortDate(st.due)}. No payment seen yet.` : 'No payment seen yet.')),
+          card('moves', 'refresh', 'How it got here', base ? h('div.sum', null, line(`You said, ${shortDate(base.date)}`, base.balance), line(card_ ? 'Bought since' : 'Spent since', card_ ? out : -out),
+            back > 0 && line(card_ ? 'Refunded' : 'Came in', card_ ? -back : back), Math.abs(other) >= 0.01 && line(card_ ? 'Payments, fees and other changes' : 'Card payments and other changes', other), line(b.exact ? 'Now' : 'Now, about', now, '.total'))
+            : h('p', null, 'Each debit card text says what’s left, so this follows your bank exactly.'), update),
           top5.length > 0 && card('where', 'star', 'Where it went this period', list(top5.map(x => row({ lead: mark(x.name, x.category), title: calm(x.name), sub: plural(x.count, 'purchase'), end: amount(x.total), onclick: () => A.open('shop', x.key) })))),
-          txs('list', 'Since you last checked', moved),
+          txs('list', 'What changed it', moved),
         ],
       };
     },

@@ -12,7 +12,7 @@ window.App = (function () {
   const state = {
     ready: false, rows: [], settings: Object.assign({}, S.DEFAULTS, window.SpendLook.current),
     tab: 'home', period: null, category: null, day: null, query: '', notice: '',
-    fresh: new Set(), shown: null, planTab: 'money', listView: 'list', page: null, trail: [], denTab: 'play', find: '',
+    fresh: new Set(), shown: null, planTab: 'money', listView: 'list', account: null, page: null, trail: [], denTab: 'play', find: '',
     whatif: { price: '', parts: '4', months: '3', cuts: {}, dropped: [] },
   };
 
@@ -61,7 +61,8 @@ window.App = (function () {
     return `${weekday(date)} ${shortDate(date)}`;
   }
   // Noon keeps the chosen day stable across time zones.
-  const atNoon = (date) => date === today() ? new Date().toISOString() : new Date(`${date}T12:00:00`).toISOString();
+  // `n` keeps several added together in order.
+  const atNoon = (date, n = 0) => new Date((date === today() ? Date.now() : Date.parse(`${date}T12:00:00`)) + n * 1000).toISOString();
 
   // ── Money ──────────────────────────────────────────────────
   // Decimals only when there are some: "AED 45", "AED 45.50".
@@ -141,13 +142,22 @@ window.App = (function () {
     t.account = t.side || state.settings.defaultAccount;
     if (t.amount === null && ['expense', 'income', 'refund'].includes(t.kind)) t.kind = 'review';
     t.value = inHome(t.amount, t.currency);
-    t.category = category(e.category
-      ?? (t.split ? null : L.matchCommitment(state.settings, `${t.merchant} ${row.raw_text || ''}`, t.value))
+    t.commit = t.split || !['expense', 'refund'].includes(t.kind) ? null : L.findCommitment(state.settings, `${t.merchant} ${row.raw_text || ''}`, t.value);
+    // A transfer you've told me about before: same amount, same answer.
+    const told = p.transfer && t.amount !== null && e.kind === undefined && !e.category && (state.settings.transfers || {})[t.amount];
+    if (told === 'own') { t.kind = 'ignored'; t.parsed = Object.assign({}, p, { reason: 'Moved to your own account' }); }
+    else if (told) t.kind = 'expense';
+    t.category = category(e.category ?? (told && told !== 'own' ? told : null)
+      ?? (t.commit && t.commit.category)
       ?? P.categorize(t.merchant, state.settings.rules, row.raw_text)).id;
     return t;
   }
-  const transactions = () => window.SpendStats.tidy(state.rows.map(model), state.settings)
-    .sort((a, b) => b.date.localeCompare(a.date) || b.row.received_at.localeCompare(a.row.received_at));
+  const transactions = () => {
+    const list = window.SpendStats.tidy(state.rows.map(model), state.settings)
+      .sort((a, b) => b.date.localeCompare(a.date) || b.row.received_at.localeCompare(a.row.received_at));
+    L.learnPaydays(list, state.settings);
+    return list;
+  };
 
   // The newest text your iPhone forwarded by itself.
   const lastText = () => state.rows.reduce((a, r) => r.source === 'sms' && r.received_at > a ? r.received_at : a, '') || null;

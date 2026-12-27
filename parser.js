@@ -1,6 +1,8 @@
 // ═══════════════════════════════════════════════════════════════
 // Bank text parser. Pure functions, no DOM.
-//   parse(text)        → { kind, amount, currency, merchant, reason }
+//   parse(text)        → { kind, amount, currency, merchant, reason, account,
+//                          and when the text says so: balance, limit, approx,
+//                          transfer, salary, due, statement }
 //   categorize(m, rules) → category id
 // kind: 'expense' | 'income' | 'refund' | 'ignored' | 'review'
 //
@@ -35,15 +37,15 @@
   const FAILED_RE = /\b(declined|unsuccessful|failed|insufficient|not\s+(been\s+)?(approved|completed|successful))\b|отклонен|отказ|недостаточно/i;
   const REFUND_RE = /\b(refund(ed)?|reversal|reversed|cash\s?back)\b|возврат|кэшбэк/i;
   const IN_RE = /\b(credited|received|deposit(ed)?|salary|incoming)\b|зачисл|поступл|пополнен/i;
-  const OUT_RE = /\b(debited|purchase[d]?|spent|paid|payment|withdrawn?|withdrawal|charged|transaction|txn|sent|transferred|transfer\s+to|pos|used)\b|покупка|оплата|списан|снятие|перевод/i;
+  const OUT_RE = /\b(debited|purchase[d]?|spent|paid|payment|withdrawn?|withdrawal|charged|deducted|transaction|txn|sent|transferred|transfer\s+to|funds?\s+transfer|pos|used)\b|покупка|оплата|списан|снятие|перевод/i;
   // These win over IN_RE: "AED 50 debited ... and received by X" is money out.
-  const STRONG_OUT_RE = /\b(debited|purchase[d]?|spent|withdrawn?|withdrawal|charged)\b|покупка|списан|снятие/i;
+  const STRONG_OUT_RE = /\b(debited|deducted|purchase[d]?|spent|withdrawn?|withdrawal|charged)\b|покупка|списан|снятие/i;
 
   // Paying the credit card bill is not new spending: each purchase already counted.
   // (?:[^.]|\.\d) = stay inside one sentence, but step over decimal points.
   const CARD_BILL = [
     /\bcredit\s*card\s+(bill\s+)?(re)?payment\b/i,
-    /\b(payment|repayment|paid|transferred|transfer|debited)\b(?:[^.]|\.\d){0,60}?\b(towards?|to|for)\s+(your\s+|the\s+|my\s+)?([a-z]+\s+)?credit\s*card\b(?!\s+(purchase|transaction|fee))/i,
+    /\b(payment|repayment|paid|transferred|transfer|debited|deducted)\b(?:[^.]|\.\d){0,60}?\b(towards?|to|for|of)\s+(your\s+|the\s+|my\s+)?([a-z]+\s+)?credit\s*card\b(?!\s+(purchase|transaction|fee))/i,
     /\bpayment\b(?:[^.]|\.\d){0,60}?\b(received|credited)\b(?:[^.]|\.\d){0,30}?\bcredit\s*card\b/i,
     /\breceived\b(?:[^.]|\.\d){0,20}?\bpayment\b(?:[^.]|\.\d){0,60}?\bcredit\s*card\b/i,
   ];
@@ -53,6 +55,34 @@
     ['Instalment plan notice', /\bconverted\s+(in)?to\b(?:[^.]|\.\d){0,40}?\b(install?ments?|epp)\b/i],
     ['Moved to savings', /\btransfer(red)?\b(?:[^.]|\.\d){0,60}?\b(to|into)\s+(your\s+|my\s+)?sav(ings?|er)\b/i],
   ];
+
+  // Money your bank moved out by transfer. It never says who to, so you're asked.
+  const TRANSFER_RE = /\b(telegraphic|wire|international)\s+transfer\b|\b(towards?|for)\s+(an?\s+|the\s+)?(instant|online|local|bank|funds?|outward)\s+transfer\b/i;
+  // Texts that name an amount without any money moving.
+  const REMINDER_RE = /\b(is|are|falls?)\s+due\s+(on|by)\b/i;
+  const APPROVE_RE = /\bneeds?\s+your\s+(confirmation|approval)\b|\bto\s+(authori[sz]e|approve)\s+(it|this|the)\b/i;
+  const STATEMENT_RE = /\bst(ate)?m(en)?t\b[\s\S]*\btotal\s+(am(oun)?t\s+)?due\b/i;
+  // An advert: talks you into something, and mentions no card, account or balance.
+  const ADVERT_RE = /\b(up\s*to|win|enjoy|discount|voucher|promo(tion)?|limited\s+(time|offer)|t&cs?|terms\s+(and\s+conditions\s+)?apply|pre-?approved|apply\s+now|shop\s+now|\d+\s?%\s*(off|cash\s?back))\b/i;
+  const BANK_RE = /\b(ending|a\/c|acc(oun)?t|avl|available\s+(balance|limit)|balance)\b/i;
+  // What's left after the transaction.
+  const AFTER = `\\b\\.?\\s*(?:is|now|:|=)?\\s*(?:is\\s+)?(${CUR})\\s?(${NUM})`;
+  const BALANCE_RE = new RegExp(`\\b(?:avl|avail|available|current)\\.?\\s*bal(?:ance)?${AFTER}`, 'i');
+  const LIMIT_RE = new RegExp(`\\b(?:avl|avail|available)\\.?\\s*(?:cr(?:edit)?\\.?\\s*)?(?:card\\s*)?limit${AFTER}`, 'i');
+  const DUE_RE = new RegExp(`\\btotal\\s+(?:am(?:oun)?t\\s+)?due${AFTER}`, 'i');
+  const DAY_RE = '(\\d{1,2})[\\/.-](\\d{1,2})[\\/.-](\\d{4}|\\d{2})\\b';
+  const dayAfter = (words, t) => {
+    const m = new RegExp(`${words}\\s*:?\\s*${DAY_RE}`, 'i').exec(t);
+    if (!m) return null;
+    const y = m[3].length === 2 ? 2000 + Number(m[3]) : Number(m[3]), date = new Date(Date.UTC(y, Number(m[2]) - 1, Number(m[1])));
+    return date.getUTCDate() === Number(m[1]) && date.getUTCMonth() === Number(m[2]) - 1 ? date.toISOString().slice(0, 10) : null;
+  };
+  function said(re, t) {
+    const m = re.exec(t);
+    if (!m) return null;
+    const currency = currencyOf(m[1]);
+    return { value: toNumber(m[2], currency), currency };
+  }
 
   function toNumber(raw, currency) {
     let s = raw.replace(/[\s\u00a0\u202f]/g, '').replace(/[.,]+$/, '');
@@ -95,7 +125,7 @@
   }
 
   // Candidates that follow "at"/"to" but are not a shop name.
-  const NOT_MERCHANT = /^((your|you|a|an|the|my|this|account|a\/c|acct|card|debit|credit)(?![\p{L}\d])|\d{1,2}[:.h]\d{2}|\d{1,2}[\/\-]\d|\d+$|\*|x{2,})/iu;
+  const NOT_MERCHANT = /^(the\s+(account|a\/c|card|atm|same|following|bank|amount)\b|(your|you|a|an|my|this|account|a\/c|acct|card|debit|credit)(?![\p{L}\d])|\d{1,2}[:.h]\d{2}|\d{1,2}[\/\-]\d|\d+$|\*|x{2,})/iu;
   const MERCHANT_END = `(?=\\s+(?:on|using|with|via|from|ref|reference|dated|avl|avail|available|bal|balance|has|was|is)\\b|\\s+(?:at\\s+\\d)|[,;\\n]|\\.(?:\\s|$)|\\s*$)`;
 
   function findMerchant(text, kind) {
@@ -140,13 +170,29 @@
     const account = /\bcredit\s*card\b|\bcr\.?\s*card\b/i.test(t) ? 'card'
       : /\bdebit\s*card\b|\baccount\b|\ba\/c\b|\bacct\b/i.test(t) ? 'debit' : '';
     const result = (kind, extra) => Object.assign(
-      { kind, amount: null, currency: null, merchant: '', reason: '', account }, extra);
+      { kind, amount: null, currency: null, merchant: '', reason: '', account }, extra, after);
+    const after = {}, balance = account === 'card' ? null : said(BALANCE_RE, t), limit = said(LIMIT_RE, t);
+    if (balance) Object.assign(after, { balance: balance.value, reading: balance.currency });
+    if (limit) Object.assign(after, { limit: limit.value, reading: limit.currency });
+    // A foreign purchase: the real charge comes out a little higher.
+    if (/\b(refer|check|see)\b.{0,12}\bst(ate)?m(en)?t\b.{0,20}\bexact\b/i.test(t)) after.approx = true;
 
     if (!t) return result('ignored', { reason: 'Empty message' });
     if (OTP_RE.test(t)) return result('ignored', { reason: 'One-time code' });
     if (FAILED_RE.test(t)) return result('ignored', { reason: 'Declined or failed' });
 
     const found = findAmount(t);
+    if (STATEMENT_RE.test(t)) {
+      const total = said(DUE_RE, t);
+      return result('ignored', Object.assign({ reason: 'Card statement', account: 'card' }, found, total && { statement: {
+        total: total.value, date: dayAfter('st(?:ate)?m(?:en)?t\\s+date(?:\\s+is)?', t), due: dayAfter('due\\s+date(?:\\s+is)?', t) } }));
+    }
+    if (REMINDER_RE.test(t) && !STRONG_OUT_RE.test(t)) {
+      const name = /\b(personal|auto|car|home|housing|mortgage)\s+(loan|finance)\b/i.exec(t), date = dayAfter('due\\s+(?:on|by)', t);
+      return result('ignored', Object.assign({ reason: 'Payment reminder' }, found, found && date && name && /\binstall?ment\b/i.test(t) && { due: { name: name[0].replace(/\s+/g, ' ').toLowerCase(), date } }));
+    }
+    if (APPROVE_RE.test(t)) return result('ignored', Object.assign({ reason: 'Waiting for your approval' }, found));
+    if (ADVERT_RE.test(t) && !BANK_RE.test(t)) return result('ignored', Object.assign({ reason: 'Looks like an advert' }, found));
     if (!REFUND_RE.test(t) && CARD_BILL.some(re => re.test(t))) {
       return result('ignored', Object.assign({ reason: 'Card bill payment', account: 'cardpay' }, found));
     }
@@ -157,7 +203,14 @@
     else if (IN_RE.test(t) && !STRONG_OUT_RE.test(t)) kind = 'income';
     else if (OUT_RE.test(t)) kind = 'expense';
 
-    if (!found) return result(kind ? 'review' : 'ignored', { reason: kind ? 'No amount found' : 'Not a transaction' });
+    if (!found) {
+      const maybe = kind && !/\b(disregard|ignore)\b/i.test(t);
+      return result(maybe ? 'review' : 'ignored', { reason: maybe ? 'No amount found' : 'Not a transaction' });
+    }
+    if (kind === 'income' && /\bsalary\b/i.test(t)) after.salary = true;
+    if (kind === 'expense' && account !== 'card' && !/\bcard\b/i.test(t) && TRANSFER_RE.test(t)) {
+      return result('review', Object.assign({ transfer: true, reason: 'Who was this transfer to?' }, found));
+    }
     const merchant = findMerchant(t, kind || 'expense');
     if (!kind) return result('review', Object.assign({ merchant, reason: 'Money in or out is unclear' }, found));
     return result(kind, Object.assign({ merchant }, found));
@@ -176,19 +229,20 @@
   const KEYWORDS = [
     ['fees', /\b(annual|late(\s+payment)?|over\s?limit|finance|service|processing|fx|foreign\s+(transaction|currency)|maintenance|min(imum)?\s+balance|atm|bank)\s+(fee|charge)s?\b|\binterest\s+(charged?|debit)\b|\bvat\s+on\b.{0,20}\b(fee|charge)/i],
     ['cash', /\b(atm|cash\s+withdrawal)\b|снятие/i],
+    ['subs', /talabat\s?pro\b|noon\s?one\b|amazon\s?prime|anthropic|\bclaude\b|openai|chatgpt|canva\b|snapchat|\bbotim\b|\btod\b/i],
     ['delivery', /talabat|deliveroo|uber\s?\*?\s?eats|careem\s?\*?\s?food|noon\s?\*?\s?food|zomato|doordash|wolt|swiggy|eat\s?easy/i],
     ['loans', /\b(loan|emi|mortgage|install?ments?|tabby|tamara|postpay|spotii)\b/i],
     ['subs', /netflix|spotify|youtube|disney|anghami|shahid|\bosn|apple\.com|itunes|icloud|google\s?\*?\s?(play|one)|\bgym\b|fitness/i],
     ['family', /remittance|western\s?union|al\s?ansari|lulu\s?exchange|\bexchange\b|\bwise\b|remitly/i],
     ['dining', /restaurant|cafe|café|coffee|starbucks|costa|mcdonald|kfc|burger|pizza|shawarma|bakery|ресторан|кафе/i],
-    ['groceries', /carrefour|lulu|spinneys|waitrose|choithram|union\s?coop|instashop|supermarket|hypermarket|grocer|market|tesco|aldi|lidl|walmart|costco|пят[её]рочка|перекр[её]сток|магнит/i],
-    ['transport', /\b(uber|careem|bolt|lyft|taxi|metro|rta|salik|petrol|fuel|parking|shell|adnoc|enoc|emarat)\b|такси|метро/i],
+    ['groceries', /noon\s?minutes|carrefour|lulu|spinneys|waitrose|choithram|union\s?coop|instashop|supermarket|hypermarket|grocer|market|tesco|aldi|lidl|walmart|costco|пят[её]рочка|перекр[её]сток|магнит/i],
+    ['transport', /\b(uber|careem|bolt|lyft|taxi|metro|rta|salik|petrol|fuel|parking|shell|adnoc|enoc|eppco|emarat)\b|такси|метро/i],
     ['travel', /airline|airways|emirates|etihad|flydubai|air\s?arabia|ryanair|booking\.com|airbnb|hotel|agoda|expedia/i],
     ['health', /pharmacy|clinic|hospital|medical|dental|iherb|boots|аптека/i],
     ['bills', /\b(du|dewa|sewa|addc|etisalat|empower|vodafone|stc)\b|e&\s|electric|water|internet|insurance|utilit|telecom|mobile\s+bill/i],
     ['home', /\brent\b|ikea|home\s?centre|furniture|hardware/i],
-    ['fun', /\b(bar|pub|lounge|club|nightclub|brewery)\b|cinema|vox|reel|platinumlist|ticket|steam|playstation|xbox/i],
-    ['shopping', /amazon|noon\b|shein|temu|zara|h&m|nike|adidas|namshi|sharaf|mall|store|shop|ozon|wildberries/i],
+    ['fun', /\bleisure\b|\b(bar|pub|lounge|club|nightclub|brewery)\b|cinema|vox|reel|platinumlist|ticket|steam|playstation|xbox/i],
+    ['shopping', /amazon|noon\b|shein|temu|zara|h&m|nike|adidas|namshi|sharaf|parfum|perfume|flowers|mall|store|shop|ozon|wildberries/i],
     ['transfer', /\btransfer|перевод/i],
   ];
 

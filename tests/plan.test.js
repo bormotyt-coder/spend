@@ -246,4 +246,62 @@ test('a split purchase: first part now, one in each following pay period', () =>
   assert.deepStrictEqual(['2026-12-20', '2027-01-20', '2027-02-20', '2027-03-20', '2027-04-20'].map(s => L.asides({ debts: [debt] }, s).loans), [0, 100, 100, 100, 0]);
 });
 
+let n = 0;
+const text = (at, account, kind, value, parsed = {}, more = {}) => Object.assign({ row: { id: `r${++n}`, source: 'sms', edits: {} }, at: `${at}Z`, date: at.slice(0, 10), account, kind, value, category: 'other', parsed: Object.assign({ reading: 'AED' }, parsed) }, more);
+const newest = (...list) => list.reverse();
+const AED = { currency: 'AED', payday: 20 };
+
+test('debit balance: the last text that says it wins, then what came after', () => {
+  const a = text('2026-12-21T10:00', 'debit', 'expense', 20, { balance: 980 }), b = text('2026-12-22T10:00', 'debit', 'expense', 30);
+  assert.deepStrictEqual([L.balances([a], AED).debit.value, L.balances([a], AED).debit.exact], [980, true]);
+  assert.deepStrictEqual([L.balances(newest(a, b), AED).debit.value, L.balances(newest(a, b), AED).debit.exact], [950, false]);
+  const later = Object.assign({}, AED, { accounts: { debit: { balance: 500, at: '2026-12-23T00:00Z', date: '2026-12-23' } } });
+  assert.strictEqual(L.balances(newest(a, b), later).debit.value, 500);
+});
+
+test('debit balance: an instalment that empties the account leaves nothing', () => {
+  const a = text('2026-12-17T10:00', 'debit', 'expense', 5, { balance: 400 }), b = text('2026-12-18T01:00', 'debit', 'expense', 400, { balance: 100 });
+  assert.strictEqual(L.balances(newest(a, b), AED).debit.value, 0);
+});
+
+test('card: the limit catches what no text said, and the bill includes instalments', () => {
+  const s = Object.assign({}, AED, { accounts: { card: { balance: 1000, at: '2026-12-19T00:00Z', date: '2026-12-19' } }, debts: [{ id: 'i', type: 'card', amount: 200, every: 'month', next: '2026-12-21', count: 3 }] });
+  const a = text('2026-12-19T10:00', 'card', 'expense', 50, { limit: 5000 }), b = text('2026-12-19T12:00', 'card', 'expense', 30, { limit: 4950 });
+  assert.strictEqual(L.balances(newest(a, b), s).card.value, 1100);
+  const pay = text('2026-12-21T10:00', 'cardpay', 'ignored', 1300), got = text('2026-12-22T10:00', 'cardpay', 'ignored', 1300, { limit: 6250 });
+  assert.strictEqual(L.balances(newest(a, b, pay, got), s).card.value, 0);
+  const c = text('2026-12-23T10:00', 'card', 'expense', 10, { limit: 6240 });
+  assert.strictEqual(L.balances(newest(a, b, pay, got, c), s).card.value, 10);
+  // The bank raising your limit is not money paid back.
+  assert.strictEqual(L.balances(newest(a, b, text('2026-12-20T10:00', 'card', 'expense', 10, { limit: 9940 })), s).card.value, 1110);
+});
+
+test('gaps: money that left without a text, once a second text agrees', () => {
+  const a = text('2026-12-18T10:00', 'debit', 'expense', 10, { balance: 1000 }), b = text('2026-12-21T10:00', 'debit', 'expense', 10, { balance: 900 }), c = text('2026-12-22T10:00', 'debit', 'expense', 20, { balance: 880 });
+  assert.deepStrictEqual(L.gaps(newest(a, b), AED), []);
+  assert.deepStrictEqual(L.gaps(newest(a, b, c), AED).map(g => [g.amount, g.from, g.to]), [[90, '2026-12-18', '2026-12-21']]);
+  // One odd balance that the next text corrects is not a gap, nor is a card payment told twice.
+  const odd = text('2026-12-19T01:00', 'debit', 'expense', 400, { balance: 700 });
+  assert.deepStrictEqual(L.gaps(newest(a, odd, text('2026-12-20T10:00', 'debit', 'expense', 10, { balance: 590 })), AED), []);
+  assert.deepStrictEqual(L.gaps(newest(a, text('2026-12-20T10:00', 'cardpay', 'ignored', 300), text('2026-12-20T11:00', 'cardpay', 'ignored', 300), text('2026-12-21T10:00', 'debit', 'expense', 10, { balance: 690 }), text('2026-12-22T10:00', 'debit', 'expense', 10, { balance: 680 })), AED), []);
+});
+
+test('a salary that lands early starts the period early', () => {
+  L.learnPaydays([text('2026-12-18T07:00', 'debit', 'income', 9000, { salary: true })], Object.assign({ salary: 9000 }, AED));
+  assert.deepStrictEqual(['2026-12-17', '2026-12-18', '2026-12-20', '2027-01-19', '2027-01-20'].map(d => L.periodStart(d, 20)), ['2026-11-20', '2026-12-18', '2026-12-18', '2026-12-18', '2027-01-20']);
+  assert.deepStrictEqual([L.shiftPeriod('2026-12-18', 1), L.shiftPeriod('2026-12-18', -1), L.shiftPeriod('2026-11-20', 1), L.planned('2026-12-18')], ['2027-01-20', '2026-11-20', '2026-12-18', '2026-12-20']);
+  L.learnPaydays([text('2026-12-05T07:00', 'debit', 'income', 9000, { salary: true }), text('2026-12-18T07:00', 'debit', 'income', 100, { salary: true })], Object.assign({ salary: 9000 }, AED));
+  assert.strictEqual(L.periodStart('2026-12-19', 20), '2026-11-20');
+  L.learnPaydays([], AED);
+});
+
+test('commitments: several billed as one, and a loan the bank does not name', () => {
+  const s = { subs: [{ id: 'a', name: 'Mail', match: 'apple.com', amount: 7.99 }, { id: 'b', name: 'Sport', match: 'apple.com', amount: 69.99 }, { id: 'c', name: 'Cloud', match: 'apple.com', amount: 39.99 }],
+    debts: [{ id: 'l', type: 'loan', name: 'Car', amount: 700 }, { id: 't', type: 'bnpl', name: 'Sofa', match: 'tabby', amount: 100 }] };
+  assert.deepStrictEqual(L.findCommitment(s, 'APPLE.COM/BILL', 77.98), { category: 'subs', ids: ['a', 'b'] });
+  assert.deepStrictEqual(L.findCommitment(s, 'APPLE.COM/BILL', 41.25), { category: 'subs', ids: ['c'] });
+  assert.deepStrictEqual(L.findCommitment(s, 'debited for loan installment', 700).ids, ['l']);
+  assert.strictEqual(L.findCommitment(s, 'at TABBY', 55), null);
+});
+
 console.log(`\n${passed} passed${process.exitCode ? ', some FAILED' : ''}`);

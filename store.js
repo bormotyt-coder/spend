@@ -69,6 +69,8 @@
     accounts: {}, calib: null, defaultAccount: 'debit', dismissedMoney: false,
     // Bank texts: when you made the key, and the newest one you've looked over.
     keyMade: null, reviewedTo: '', dismissedAuto: false, dismissed: [], recapSeen: '',
+    // Bank transfers don't say who they're to: amount → category, or 'own'.
+    transfers: {},
     // The game: who lives in the app and what's been won. See game.js.
     game: { on: true, who: null },
   };

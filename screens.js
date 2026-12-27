@@ -27,7 +27,7 @@
     const all = A.transactions();
     const now = A.periodOf(today());
     // A new payday setting moves the period boundaries.
-    state.period = !state.period || state.period >= now ? now : A.periodOf(state.period.slice(0, 8) + String(s.payday).padStart(2, '0'));
+    state.period = !state.period || state.period >= now ? now : A.periodOf(state.period) === state.period ? state.period : A.periodOf(state.period.slice(0, 8) + String(s.payday).padStart(2, '0'));
     const start = state.period;
     const items = all.filter(t => A.periodOf(t.date) === start);
     const current = start === now;
@@ -84,8 +84,8 @@
     const title = calm(t.merchant) || { income: 'Received', refund: 'Refund', expense: t.split ? `${TYPES_BY[t.split.by]} purchase` : c.name }[t.kind] || t.row.raw_text || c.name;
     const sub = t.kind === 'review' ? t.parsed.reason || 'Add the amount'
       : t.kind === 'ignored' ? t.parsed.reason || 'Ignored'
-        : [t.split && `${TYPES_BY[t.split.by]}, 1 of ${t.split.parts}`, t.kind === 'income' ? 'Received' : t.kind === 'refund' ? 'Refund' : c.name !== title && c.name, t.note,
-          foreign && `≈ ${money(t.value)}`, t.value === null && 'not counted'].filter(Boolean).join(' · ');
+        : [['expense', 'refund'].includes(t.kind) && { debit: 'Debit', card: 'Credit' }[t.side], t.split && `${TYPES_BY[t.split.by]}, 1 of ${t.split.parts}`, t.kind === 'income' ? 'Received' : t.kind === 'refund' ? 'Refund' : c.name !== title && c.name, t.note,
+          t.fee && `${money(t.fee)} card fee`, foreign && `≈ ${money(t.value)}`, t.value === null && 'not counted'].filter(Boolean).join(' · ');
     const look = t.kind === 'income' ? { icon: 'salary', hue: 150 } : t.kind === 'review' ? { icon: 'alert', hue: 70 } : c;
     return row({ id: t.row.id, lead: t.kind === 'review' ? badge(look) : logo(t.merchant || t.row.raw_text, badge(look)), title, sub, onclick: () => A.sheets.entry(t),
       end: t.amount === null ? h('span.amt', null, '?') : amount(t.amount, { currency: t.currency, plus, cls: plus ? 'in' : '' }) });
@@ -162,10 +162,10 @@
           h('div.pair', null, h('button.primary', { id: 'money-add', onclick: () => A.setup.start(3, true) }, 'Add them'),
             h('button.quiet', { onclick: () => A.save({ dismissedMoney: true }).catch(e => toast(e.message)) }, 'Not now')));
       }
-      const since = (b.debit || b.card).date;
+      const live = [b.debit, b.card].filter(Boolean), exact = live.every(x => x.exact), since = live.map(x => x.at).sort()[0];
       return h('section.money', { id: 'money-card', 'aria-label': 'Your money' },
         h('div.tiles', null, b.debit && balanceTile('bank', 225, 'Debit account', b.debit.value, 'debit'), b.card && balanceTile('card', 15, 'Owed on card', b.card.value, 'card')),
-        h('p.sub.center', null, `Estimated from ${dayName(since).replace(/^Today$/, 'today').replace(/^Yesterday$/, 'yesterday')}. Tap to see why.`));
+        h('p.sub.center', { id: 'balance-note' }, exact ? `From your bank’s last text, ${A.ago(since)}.` : live.some(x => x.read) ? 'From your bank’s texts, plus what came after.' : `Estimated from ${dayName(live[0].date).replace(/^Today$/, 'today').replace(/^Yesterday$/, 'yesterday')}. The next bank text corrects it.`));
     },
     watch(v) {
       const ids = state.settings.watch.filter(id => category(id).id === id);
@@ -192,9 +192,11 @@
           h('span.private', null, p.runsOut ? say().short(shortDate(p.runsOut), T.daysBetween(p.runsOut, L.shiftPeriod(v.start, 1))) : say().fine(whole(p.left))), icon('right')));
     },
     upcoming(v, most = 4) {
-      const next = L.upcoming(state.settings, today(), 30);
+      const payday = L.shiftPeriod(v.start, 1), s = state.settings;
+      // Already seen going out this period: nothing left to expect.
+      const gone = (u) => u.date < payday && T.seen(v.all, (u.kind === 'debt' ? s.debts : s.subs).find(x => x.id === u.id), v.start, payday);
+      const next = L.upcoming(s, today(), 30).filter(u => !gone(u));
       if (!next.length) return null;
-      const payday = L.shiftPeriod(v.start, 1);
       const due = next.filter(u => u.date < payday).reduce((a, u) => a + u.amount, 0);
       return h('section.card', { id: 'upcoming' }, heading('calendar', 'Coming up'),
         h('p.sub.private', null, due ? `${money(due)} due before payday, already set aside.` : 'Nothing more due before payday.'),
@@ -250,7 +252,31 @@
     const dismiss = (key) => A.save({ dismissed: [...(state.settings.dismissed || []).slice(-200), key] });
     const act = (run) => async () => { try { await run(); } catch (e) { toast(e.message); } };
     const line = (ic, text, ...buttons) => h('div.alert', null, h('span.badge', { style: { '--ch': '45' } }, icon(ic)), h('p.private', null, text), h('div.alert-acts', null, buttons));
+    const tell = (key, amount_, to) => act(async () => {
+      await A.save({ transfers: Object.assign({}, state.settings.transfers, { [amount_]: to }) });
+      toast(to === 'own' ? 'Left out. I’ll do the same next time.' : `Filed under ${category(to).name}. I’ll do the same next time.`);
+    });
+    const set = (kind, x, key) => act(async () => { await A.save({ [kind]: x, dismissed: [...(state.settings.dismissed || []).slice(-200), key] }); toast('Plan updated'); });
+    const loanName = (n) => n.charAt(0).toUpperCase() + n.slice(1);
+    const ASK = {
+      transfer: ({ key, t }) => line('transfer', `${money(t.amount, t.currency)} was transferred out on ${shortDate(t.date)}. What was it for?`,
+        h('button.chip', { 'data-act': 'family', onclick: tell(key, t.amount, 'family') }, 'Money home'), h('button.chip', { 'data-act': 'home', onclick: tell(key, t.amount, 'home') }, 'Rent'),
+        h('button.chip', { 'data-act': 'own', onclick: tell(key, t.amount, 'own') }, 'My own account'), h('button.chip', { 'data-act': 'other', onclick: () => A.sheets.entry(t) }, 'Something else')),
+      gap: ({ key, amount: n, from, to }) => line('search', `${money(n)} left your debit account ${from === to ? `on ${shortDate(to)}` : `between ${shortDate(from)} and ${shortDate(to)}`} without a text.`,
+        h('button.chip', { 'data-act': 'gap-add', onclick: () => A.sheets.entry(null, { amount: n, date: to, account: 'debit', after: () => dismiss(key) }) }, 'Add it'), h('button.chip', { 'data-act': 'gap-no', onclick: act(() => dismiss(key)) }, 'Ignore')),
+      salary: ({ key, amount: n }) => line('salary', s.salary ? `Your salary came in at ${money(n)}. Your plan says ${money(s.salary)}.` : `Your salary came in at ${money(n)}. Use it to work out your daily amount?`,
+        h('button.chip', { 'data-act': 'salary', onclick: act(async () => { await A.save({ salary: n }); toast('Plan updated'); }) }, s.salary ? 'Update my plan' : 'Yes, use it'), h('button.chip', { onclick: act(() => dismiss(key)) }, s.salary ? 'One-off' : 'No')),
+      loan: ({ key, name, amount: n, date }) => line('loans', `Your bank says ${/^auto/.test(name) ? 'an' : 'a'} ${name} takes ${money(n)} a month. It isn’t in your plan.`,
+        h('button.chip', { 'data-act': 'loan', onclick: () => A.sheets.item('debt', null, { name: loanName(name), type: 'loan', amount: n, day: Number(date.slice(8)) }) }, 'Add it'), h('button.chip', { onclick: act(() => dismiss(key)) }, 'No')),
+      day: ({ key, loan, day }) => line('calendar', `${loan.name} leaves on the ${L.ordinal(day)}, your bank says. Your plan has the ${L.ordinal(Number(loan.next.slice(8)))}.`,
+        h('button.chip', { 'data-act': 'day', onclick: set('debts', (s.debts || []).map(d => d.id === loan.id ? Object.assign({}, d, { next: L.onDay(d.next, day) }) : d), key) }, `Use the ${L.ordinal(day)}`), h('button.chip', { onclick: act(() => dismiss(key)) }, 'Keep mine')),
+      split: ({ key, t, by }) => line('layers', `${money(t.amount, t.currency)} to ${TYPES_BY[by]} on ${shortDate(t.date)} isn’t in your plan. A new purchase?`,
+        h('button.chip', { 'data-act': 'split', onclick: () => A.sheets.entry(t, { side: by }) }, 'Yes, add the rest'), h('button.chip', { 'data-act': 'split-no', onclick: act(() => dismiss(key)) }, 'No')),
+    };
+    const clues = T.clues(v.all, s, today()).slice(0, 8), asked = new Set(clues.filter(c => c.kind === 'transfer').map(c => c.t));
+    review = review.filter(t => !asked.has(t));
     const lines = [
+      ...clues.map(c => ASK[c.kind](c)),
       ...T.doubles(v.all, s, today()).slice(0, 3).map(d => line('layers',
         d.typed && calm(d.drop.merchant) === calm(d.keep.merchant) ? `${calm(d.keep.merchant) || 'A purchase'}, ${money(d.keep.amount, d.keep.currency)}, is here twice: once typed by you and once from your bank.`
           : d.typed ? `${money(d.keep.amount, d.keep.currency)} is here twice: one you typed${d.drop.merchant ? ` (${calm(d.drop.merchant)})` : ''} and one from your bank${d.keep.merchant ? ` (${calm(d.keep.merchant)})` : ''}.`
@@ -264,7 +290,10 @@
         h('button.chip', { onclick: () => A.sheets.shortcut() }, 'Check it')),
     ].filter(Boolean);
     if (!lines.length && !notes.length && !review.length) return null;
-    return h('section.card', { id: 'alerts' }, heading('alert', 'Worth a look'), lines,
+    // A few at a time: answering one brings up the next.
+    const rest = state.allAlerts ? 0 : Math.max(0, lines.length - 2);
+    return h('section.card', { id: 'alerts' }, heading('alert', 'Worth a look'), rest ? lines.slice(0, 2) : lines,
+      rest > 0 && more(`${rest} more`, () => { state.allAlerts = true; A.render(); }),
       notes.length > 0 && h('div', { id: 'notes' }, notes.map(n => line('alert', n))),
       review.length > 0 && h('div.alert.review', { id: 'review' }, h('p.sub', null, 'I couldn’t read these, so they aren’t counted yet. Tap to fill them in.'), list(review.map(txRow))));
   }
@@ -326,9 +355,10 @@
     const pool = q ? v.all : v.items;             // a search looks through everything
     const shown = pool.filter(t => ['expense', 'income', 'refund'].includes(t.kind)
       && (!state.category || (t.category === state.category && t.kind !== 'income'))
+      && (!state.account || t.account === state.account)
       && (!state.day || t.date === state.day || q)
       && (!q || `${t.merchant} ${t.note} ${category(t.category).name} ${t.amount} ${t.row.raw_text || ''}`.toLowerCase().includes(q)));
-    const ignored = q || state.category || state.day ? [] : v.items.filter(t => t.kind === 'ignored');
+    const ignored = q || state.category || state.account || state.day ? [] : v.items.filter(t => t.kind === 'ignored');
     const days = new Map();
     for (const t of shown) days.set(t.date, [...(days.get(t.date) || []), t]);
     const out = spentOnly(shown);
@@ -336,7 +366,7 @@
       h('p.sub.count', { id: 'count' }, `${plural(shown.length, 'transaction')} · `, amount(sum(out)), q ? ' across all time' : ''),
       ...[...days].map(([date, group]) => h('section.day-group', null,
         h('h3', null, h('button.day-link', { onclick: () => A.open('day', date) }, dayName(date), icon('right')), amount(sum(spentOnly(group)))), h('div.card', null, list(group.map(txRow))))),
-      !shown.length && (q || state.category || state.day
+      !shown.length && (q || state.category || state.account || state.day
         ? empty('search', 'Nothing matches', 'Try another word, or clear the filters.')
         : empty('list', 'Nothing in this pay period', 'Paste a bank text or add an expense with +.', h('button', { onclick: () => A.sheets.paste() }, 'Paste bank texts'))),
       ignored.length > 0 && h('details.card', { id: 'ignored' }, h('summary', null, `Not counted (${ignored.length})`), list(ignored.map(txRow))),
@@ -396,7 +426,9 @@
       body: [
         h('div.chips', { role: 'group', 'aria-label': 'Filter' },
           !grid && state.day && chip([dayName(state.day), icon('x')], true, () => { state.day = null; A.render(); }, 'day'),
-          chip('All', !state.category, () => { state.category = null; A.render(); }, 'all'),
+          chip('All', !state.category && !state.account, () => { state.category = null; state.account = null; A.render(); }, 'all'),
+          !grid && [['debit', 'bank', 'Debit'], ['card', 'card', 'Credit']].filter(([id]) => state.account === id || v.items.some(t => t.account === id && t.kind === 'expense')).map(([id, ic, name]) =>
+            chip([icon(ic), name], state.account === id, () => { state.account = state.account === id ? null : id; A.render(); }, id)),
           [...used].sort((a, b) => b[1] - a[1]).map(([id]) => chip(category(id).name, state.category === id,
             () => { state.category = state.category === id ? null : id; A.render(); }, id))),
         results,
@@ -648,7 +680,7 @@
     const monthly = subs.reduce((n, { x }) => n + x.amount / (x.every === 'year' ? 12 : 1), 0);
     const found = T.repeating(v.all, s);
     const add = (text, onclick, id) => h('button.wide', { onclick, id }, icon('plus'), text);
-    const balances = L.balances(v.all, s);
+    const balances = L.balances(v.all, s), how = (b) => b.exact ? `From your bank’s text, ${A.ago(b.at)}` : 'Estimated now';
     const bill = (s.debts || []).find(d => d.id === 'card-bill');
     const held = v.state && v.state.fromBalance;
     return {
@@ -660,8 +692,8 @@
         h('div.quick', null, h('button', { id: 'try-buy', onclick: () => A.open('whatif', 'buy') }, icon('calc'), 'What if I buy…'), h('button', { id: 'try-cut', onclick: () => A.open('whatif', 'cut') }, icon('trenddown'), 'What if I cut…')),
         h('section.card', { id: 'accounts' }, heading('wallet', 'Your money'),
           balances.debit || balances.card ? list([
-            balances.debit && row({ lead: h('span.badge', { style: { '--ch': '225' } }, icon('bank')), title: 'Debit account', sub: 'Estimated now', end: amount(Math.round(balances.debit.value * 100) / 100), onclick: () => A.open('account', 'debit') }),
-            balances.card && row({ lead: h('span.badge', { style: { '--ch': '15' } }, icon('card')), title: 'Owed on credit card', sub: bill ? `Bill of ${money(bill.amount)} due ${shortDate(bill.next)}` : 'Estimated now', end: amount(Math.round(balances.card.value * 100) / 100), onclick: () => A.open('account', 'card') }),
+            balances.debit && row({ lead: h('span.badge', { style: { '--ch': '225' } }, icon('bank')), title: 'Debit account', sub: how(balances.debit), end: amount(Math.round(balances.debit.value * 100) / 100), onclick: () => A.open('account', 'debit') }),
+            balances.card && row({ lead: h('span.badge', { style: { '--ch': '15' } }, icon('card')), title: 'Owed on credit card', sub: bill ? `Bill of ${money(bill.amount)} due ${shortDate(bill.next)}` : how(balances.card), end: amount(Math.round(balances.card.value * 100) / 100), onclick: () => A.open('account', 'card') }),
           ].filter(Boolean)) : h('p.sub', null, 'Your debit balance and what you owe on your card.'),
           h('button.wide', { id: 'edit-money', onclick: () => A.sheets.money() }, icon('refresh'), 'Update balances')),
         h('section.card', { id: 'breakdown' }, heading('salary', 'Where your salary goes'),

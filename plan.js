@@ -26,13 +26,28 @@
   const dayNumber = (s) => { const [y, m, d] = parts(s); return Date.UTC(y, m - 1, d) / DAY; };
   const iso = (y, monthIndex, d) => new Date(Date.UTC(y, monthIndex, d)).toISOString().slice(0, 10);
 
+  // Salary often lands a day or two before payday, and the month's spending starts
+  // with it. `early` maps a payday to the day the money really came.
+  let early = {};
+  const planned = (start) => Object.keys(early).find(day => early[day] === start) || start;
   function periodStart(date, payday) {
     const [y, m, d] = parts(date);
-    return iso(y, d >= payday ? m - 1 : m - 2, payday);
+    const start = iso(y, d >= payday ? m - 1 : m - 2, payday), [a, b] = parts(start), next = iso(a, b, payday);
+    return early[next] && date >= early[next] ? early[next] : early[start] || start;
   }
   function shiftPeriod(start, n) {
-    const [y, m, d] = parts(start);
-    return iso(y, m - 1 + n, d);
+    const [y, m, d] = parts(planned(start));
+    const to = iso(y, m - 1 + n, d);
+    return early[to] || to;
+  }
+  // Reads the paydays off your salary texts. Up to five days early counts.
+  function learnPaydays(items, settings) {
+    early = {};
+    for (const t of items) {
+      if (t.kind !== 'income' || !(t.parsed || {}).salary || (settings.salary && t.value < settings.salary / 2)) continue;
+      const [y, m, d] = parts(t.date), next = iso(y, d >= settings.payday ? m : m - 1, settings.payday);
+      if (dayNumber(next) - dayNumber(t.date) <= 5 && !(early[next] <= t.date)) early[next] = t.date;
+    }
   }
 
   function addDays(date, n) {
@@ -54,6 +69,9 @@
     const on = (month) => iso(y, month, Math.min(day, new Date(Date.UTC(y, month + 1, 0)).getUTCDate()));
     return on(m - 1) >= from ? on(m - 1) : on(m);
   }
+
+  // The same month as `date`, on another day.
+  const onDay = (date, day) => { const [y, m] = parts(date); return iso(y, m - 1, Math.min(day, new Date(Date.UTC(y, m, 0)).getUTCDate())); };
 
   const ordinal = (n) => `${n}${[11, 12, 13].includes(n) ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'}`;
 
@@ -171,7 +189,7 @@
   // calib: { period, at, date, balance, savingsMoved, billsPaid, familySent }
   function cashPot(items, settings, start) {
     const c = settings.calib;
-    if (!c || c.period !== start) return null;
+    if (!c || periodStart(c.date, settings.payday) !== start) return null;
     const end = shiftPeriod(start, 1);
     const reserved = asides(settings, start);
     const before = items.filter(t => t.at <= c.at);
@@ -206,7 +224,8 @@
     return cash !== null && (plan === null || cash < plan);
   }
 
-  // Estimated balances now: what you entered, moved by every text since.
+  // Balances now. A text that says what's left is the truth; between those, what
+  // you entered or the last such text is moved by everything since.
   // A card payment is often reported twice, by your account and by your card.
   function onePerPayment(items) {
     const seen = [];
@@ -219,23 +238,96 @@
     });
   }
 
+  const round = (n) => Math.round(n * 100) / 100;
+  const inOrder = (items) => [...items].reverse().filter(t => !(t.parsed || {}).copy).sort((a, b) => a.at < b.at ? -1 : a.at > b.at ? 1 : 0);
+  // What the text said is left, in your currency: `field` is 'balance' or 'limit'.
+  const reading = (t, field, settings) => {
+    const p = t.parsed || {};
+    return p[field] === undefined || p[field] === null || (settings.currency && p.reading !== settings.currency) ? null : p[field];
+  };
+
+  // → { debit, card }: { value, date, at, base, read, exact }. `base` is what you
+  // entered, if you did; `read` is the last text that gave a balance; `exact`
+  // means nothing has happened since that text.
   function balances(items, settings) {
-    const out = {};
-    const once = onePerPayment(items);
+    const out = {}, ordered = inOrder(items), once = new Set(onePerPayment(ordered));
     for (const kind of ['debit', 'card']) {
-      const from = (settings.accounts || {})[kind];
-      if (!from) continue;
-      let value = from.balance;
-      for (const t of once) {
-        if (!(t.at > from.at) || t.value === null) continue;
-        if (t.account === 'cardpay') { value -= t.value; continue; }   // leaves debit, clears card
-        if (t.account !== kind) continue;
-        const spent = t.kind === 'expense' ? t.value : t.kind === 'refund' || (t.kind === 'income' && kind === 'debit') ? -t.value : 0;
-        value += kind === 'card' ? spent : -spent;
+      const base = (settings.accounts || {})[kind] || null;
+      let value = base ? base.balance : null, read = null, exact = false, ref = null;
+      for (const t of ordered) {
+        if (base && !(t.at > base.at)) continue;
+        const paid = t.account === 'cardpay';
+        if (t.account !== kind && !paid) continue;
+        const says = reading(t, kind === 'debit' ? 'balance' : 'limit', settings);
+        let move = 0;
+        if (paid) {
+          if (once.has(t) && t.value !== null) {
+            // The bill includes your monthly card instalments, which aren't in what you owe here.
+            // Unless you paid exactly what you said you owe: then they were in it.
+            const due = kind === 'card' && !(value !== null && Math.abs(value - t.value) < 0.02) ? cardInstalments(settings, t.date) : 0, part = t.value > due ? due : 0;
+            move = part - t.value;
+            if (ref) ref.value += part;
+          }
+        } else if (t.value !== null) {
+          const spent = t.kind === 'expense' ? t.value : t.kind === 'refund' || (t.kind === 'income' && kind === 'debit') ? -t.value : 0;
+          move = kind === 'card' ? spent : -spent;
+        }
+        const was = value;
+        if (value !== null) value = round(value + move);
+        if (says === null) { if (move) exact = false; continue; }
+        if (kind === 'debit') {
+          // An instalment that empties the account can state what is still owed, not what is left.
+          const emptied = was !== null && move < 0 && Math.abs(was + move) < 0.015 && says > 0;
+          if (!emptied) value = says;
+          read = t; exact = true;
+        } else if (value !== null) {
+          // The limit only says how much changed, so it needs a starting point.
+          if (ref) {
+            const now = round(ref.value + ref.limit - says), jump = Math.abs(now - value);
+            const newLimit = (now < -0.01 && value >= 0) || (jump >= 1000 && Math.abs(jump / 500 - Math.round(jump / 500)) < 1e-6);
+            if (!newLimit) value = now;
+            exact = true; read = t;
+          }
+          ref = { value, limit: says };
+        }
       }
-      out[kind] = { value, date: from.date };
+      if (value !== null) out[kind] = { value, base, read, exact, date: read ? read.date : base.date, at: read ? read.at : base.at };
     }
     return out;
+  }
+  function cardInstalments(settings, date) {
+    const start = periodStart(date, settings.payday || 1), end = shiftPeriod(start, 1);
+    return (settings.debts || []).filter(d => d.type === 'card').reduce((a, d) => a + d.amount * occurrences(d, start, end).length, 0);
+  }
+
+  // Money that left your account without a text: two texts in a row whose balances
+  // are lower than everything between them explains, by the same amount.
+  // Only looks at texts your iPhone sent, since pasted ones may skip some.
+  function gaps(items, settings) {
+    const found = [];
+    let from = null, expected = 0, doubt = null;
+    const ordered = inOrder(items), once = new Set(onePerPayment(ordered));
+    for (const t of ordered) {
+      if ((t.account !== 'debit' && t.account !== 'cardpay') || !once.has(t)) continue;
+      // A part-paid loan instalment can state what is still owed instead.
+      const says = t.row && t.row.source === 'sms' && !LOAN_RE.test(t.row.raw_text || '') ? reading(t, 'balance', settings) : null;
+      // Moved to your own account, or left out by you: money you know about.
+      if (t.kind === 'ignored' && t.account === 'debit' && says !== null) { from = t; expected = says; doubt = null; continue; }
+      const move = t.value === null || (t.kind === 'ignored' && t.account !== 'cardpay') ? 0
+        : t.kind === 'income' || t.kind === 'refund' ? t.value : -t.value;
+      expected = round(expected + move);
+      if (says === null) continue;
+      const missing = from ? round(expected - says) : 0;
+      if (from && Math.abs(missing) >= 0.015 && !(doubt && Math.abs(doubt.missing - missing) < 0.015)) {
+        doubt = { missing, first: t };             // believe it when the next text agrees
+        continue;
+      }
+      if (from && doubt && Math.abs(missing) >= 0.015 && missing >= 5) {
+        found.push({ key: `gap:${from.row.id}:${doubt.first.row.id}`, amount: missing, from: from.date, to: doubt.first.date });
+      }
+      from = t; expected = says; doubt = null;
+    }
+    return found;
   }
 
   // Debt payments and renewals in [from, from + days), soonest first.
@@ -260,17 +352,42 @@
       : new RegExp(`(^|[^\\p{L}\\p{N}])${word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^\\p{L}\\p{N}])`, 'u').test(haystack);
   }
 
-  // Is this transaction one of your debts or subscriptions? The bank text has to
-  // name it and the amount has to be within 5%.
-  function matchCommitment(settings, text, amount) {
-    if (amount === null) return null;
+  // Which debt or subscription is this? The text has to name it and the amount has
+  // to be within 5%. Shops such as Apple and Tabby also bundle several into one
+  // charge, so it can be a few of them added up. → { category, ids } or null.
+  const LOAN_RE = /\bloan\s+(install?ment|emi|repayment)\b/i;
+  const FEE = 1.0313;                             // what cards here add to a purchase from abroad
+  function bundle(items, amount) {
+    let best = null;
+    const list = items.slice(0, 10);
+    for (let mask = 1; mask < 1 << list.length; mask++) {
+      const some = list.filter((_, i) => mask & 1 << i);
+      if (some.length < 2) continue;
+      const sum = some.reduce((a, i) => a + i.amount, 0);
+      const off = Math.min(...[1, FEE, 1 / FEE].map(x => Math.abs(amount - sum * x) / amount));
+      if (off <= 0.003 && (!best || some.length < best.some.length || (some.length === best.some.length && off < best.off))) best = { some, off };
+    }
+    return best && best.some;
+  }
+  function findCommitment(settings, text, amount) {
+    if (amount === null || !(amount > 0)) return null;
     for (const [category, items] of [['loans', settings.debts], ['subs', settings.subs]]) {
+      const named = (items || []).filter(i => names(i, text));
       // Bills that move from month to month (`varies`) get more room.
-      const hit = (items || []).some(i => names(i, text) && Math.abs(amount - i.amount) <= i.amount * (i.varies ? 0.35 : 0.05));
-      if (hit) return category;
+      const near = named.filter(i => Math.abs(amount - i.amount) <= i.amount * (i.varies ? 0.35 : 0.05))
+        .sort((a, b) => Math.abs(amount - a.amount) - Math.abs(amount - b.amount));
+      if (near.length) return { category, ids: [near[0].id] };
+      const some = bundle(named.filter(i => !i.varies), amount);
+      if (some) return { category, ids: some.map(i => i.id) };
+      // Banks take a loan instalment without saying which loan.
+      if (category === 'loans' && LOAN_RE.test(text)) {
+        const loan = (items || []).find(i => i.type === 'loan' && Math.abs(amount - i.amount) <= i.amount * 0.01);
+        if (loan) return { category, ids: [loan.id] };
+      }
     }
     return null;
   }
+  const matchCommitment = (settings, text, amount) => (findCommitment(settings, text, amount) || { category: null }).category;
 
   // items: [{ kind: 'expense'|'refund'|…, value, category }] in the home currency.
   // Returns what counts against the pot, and where a fixed bill overran.
@@ -320,7 +437,7 @@
   }
 
   return {
-    FIXED, periodStart, shiftPeriod, addDays, occurrences, debtStatus,
-    nextDay, ordinal, monthly, split, names, goalAside, goalSaved, asides, pot, settleCardBill, potFor, fromBalance, balances, upcoming, matchCommitment, charge, today,
+    FIXED, periodStart, shiftPeriod, planned, learnPaydays, gaps, findCommitment, LOAN_RE, addDays, occurrences, debtStatus,
+    nextDay, onDay, ordinal, monthly, split, names, goalAside, goalSaved, asides, pot, settleCardBill, potFor, fromBalance, balances, upcoming, matchCommitment, charge, today,
   };
 });

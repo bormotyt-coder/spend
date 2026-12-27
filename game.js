@@ -247,7 +247,7 @@
       const mine = items.filter(t => t.date >= p && t.date < end);
       if (T.daysBetween(g.since > p ? g.since : p, end) < 15 || mine.length < 5) continue;
       const last = L.today(mine, settings, L.addDays(end, -1));
-      if (last && last.pot > 0 && last.leftInPeriod >= 0) win(`payday:${p}`, XP.payday, 'Reached payday in budget');
+      if (last && last.pot > 0 && last.leftInPeriod >= 0) win(`payday:${L.planned(p)}`, XP.payday, 'Reached payday in budget');
     }
     // This week's quest, after settling the last one.
     let quest = g.quest;

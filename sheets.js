@@ -57,7 +57,7 @@
     const picker = categoryPicker(startCat, () => { picked = true; update(); }, [...new Set([...Object.entries(often).sort((a, b) => b[1] - a[1]).map(([id]) => id), 'dining', 'groceries', 'transport', 'shopping', 'delivery', 'fun', 'other'])].slice(0, 7));
     const changed = () => picked && picker.value() !== (t ? t.category : guess(where.value.trim()));
     const account = t ? t.account : s.defaultAccount;    // what a split purchase's first part comes out of
-    let side = was ? was.by : t ? t.account : preset.account || s.defaultAccount;
+    let side = was ? was.by : preset.side ? preset.side : t ? t.account : preset.account || s.defaultAccount;
     let count = was ? was.parts : preset.parts || 4;
     const splitId = was ? was.id : newId();
     // A text about Tabby only shows the first payment, so work out the full price from it.
@@ -126,6 +126,7 @@
       alwaysText.textContent = `Always use ${category(picker.value()).name} for ${where.value.trim()}`;
       picker.box.hidden = kind === 'income' || kind === 'ignored';
     }
+    if (preset.side) { fullPrice(); if (picker.value() === 'loans') picker.set('shopping'); }
     where.addEventListener('input', () => {
       if (!picked && !(t && t.row.edits && t.row.edits.category)) picker.set(guess(where.value));
       update();
@@ -211,6 +212,7 @@
         }
         state.period = A.periodOf(date.value);
         await A.refresh();
+        if (preset.after) await preset.after();
         if (!t) A.burst();
         const twin = !t && A.transactions().find(x => x.row.id === id && x.kind === 'ignored');
         toast(twin ? 'Your bank sent this one too. It counts once.' : splitting ? `Saved. ${plan(1).count} more payments are in your plan.` : 'Saved');
@@ -236,31 +238,38 @@
     const box = h('textarea', { name: 'text', rows: 5, placeholder: 'Paste one text, or several with an empty line between them.' });
     const list = h('ul.rows', { id: 'paste-preview' });
     let found = [];
+    // Texts are pasted oldest first, so a date you change carries on down the list.
+    const carry = (from) => { for (const f of found.slice(from + 1)) { if (f.set) break; f.date.value = found[from].date.value; } };
     const WHAT = { expense: 'Spent', income: 'Received', refund: 'Refund', review: 'Needs a look', ignored: 'Not counted' };
     box.addEventListener('input', () => {
       found = box.value.split(/\n\s*\n/).map(x => x.trim()).filter(Boolean).slice(0, 100).map(text => {
         const r = P.parse(text);
-        return { text: text.slice(0, 2000), r, date: input('date', { type: 'date', value: P.dateOf(text, today()) || today(), max: today(), 'aria-label': 'Date' }) };
+        const own = P.dateOf(text, today());
+        return { text: text.slice(0, 2000), r, set: false, date: input('date', { type: 'date', value: own || today(), max: today(), 'aria-label': 'Date' }) };
       });
+      found.forEach((f, i) => f.date.addEventListener('change', () => { f.set = true; carry(i); }));
       list.replaceChildren(...found.map(({ r, date }) => h('li.paste-row', null,
         h('span.row-main', null, h('span.row-title', null, r.merchant || WHAT[r.kind]),
           h('span.sub', null, [r.merchant && WHAT[r.kind], r.reason].filter(Boolean).join(' · ') || ' ')),
         r.amount !== null && A.amount(r.amount, { currency: r.currency }), date)));
     });
     sheet({
-      id: 'paste', title: 'Paste bank texts', body: [box, list], submit: 'Add',
+      id: 'paste', title: 'Paste bank texts', body: [h('p.sub', null, 'Oldest first. Set the date where the day changes and the ones below follow. Any that are already here count once.'), box, list], submit: 'Add',
       async onSubmit() {
         const good = found.filter(f => f.r.reason !== 'One-time code' && f.date.value);
         if (!found.length) return 'Paste a text first.';
         if (!good.length) return 'That is a one-time code, so it was not saved.';
-        for (const f of good) {
-          state.fresh.add(await S.add({ source: 'paste', raw_text: f.text, received_at: atNoon(f.date.value) }));
+        const added = new Set();
+        for (const [n, f] of good.entries()) {
+          const id = await S.add({ source: 'paste', raw_text: f.text, received_at: atNoon(f.date.value, n - good.length) });
+          added.add(id); state.fresh.add(id);
           found = found.filter(x => x !== f);       // a retry after an error won't add it twice
         }
         state.period = A.periodOf(good.map(f => f.date.value).sort().pop());
         await A.refresh();
         A.burst();
-        toast(good.length === 1 ? 'Added' : `Added ${good.length}`);
+        const again = A.transactions().filter(t => added.has(t.row.id) && t.parsed.copy).length;
+        toast(again ? `Added ${good.length}. ${again} ${again === 1 ? 'was' : 'were'} already here, so ${again === 1 ? 'it counts' : 'they count'} once.` : good.length === 1 ? 'Added' : `Added ${good.length}`);
       },
     });
   }
@@ -337,7 +346,7 @@
           debt ? field('Months left', input('count', { type: 'number', inputmode: 'numeric', min: 1, max: 480, value: shown.count }))
             : field('How often', select('every', [['month', 'Monthly'], ['year', 'Yearly']], x.every))),
         !debt && field('A renewal date', input('next', { type: 'date', value: x.next || '' })),
-        debt && h('p.sub', null, `Months still to pay. Each is counted on the ${L.ordinal(s.cardDay || 21)}.`),
+        debt && h('p.sub', null, `Months still to pay. Each is counted on the ${L.ordinal(dayOf(x) || s.cardDay || 21)}.`),
         debt && h('p.sub', null, "For a card instalment, set the original purchase to Don’t count if it's in your activity, so it isn't counted twice."),
         field('Word in the bank text', input('match', { value: x.match || '', maxlength: 40, placeholder: 'Uses the name if empty' })),
       ];
@@ -368,7 +377,7 @@
             const count = Number(e.count.value);
             if (!Number.isInteger(count) || count < 1 || count > 480) return 'Months left is a whole number, 1 to 480.';
             // Keep the original schedule, and its history, unless you changed it.
-            if (!existing || existing.every !== 'month' || e.count.value !== shown.count) Object.assign(value, reschedule(existing, count));
+            if (!existing || existing.every !== 'month' || e.count.value !== shown.count) Object.assign(value, reschedule(existing || preset, count));
           } else value.next = e.next.value;
         }
         if (!existing && kind !== 'debt') value.since = A.periodOf(today());
@@ -408,7 +417,7 @@
   function moneyForm() {
     const s = state.settings, start = A.periodOf(today());
     const live = L.balances(A.transactions(), s);
-    const check = s.calib && s.calib.period === start ? s.calib : null;
+    const check = s.calib && A.periodOf(s.calib.date) === start ? s.calib : null;
     const balance = (name, v) => input(name, { inputmode: 'decimal', placeholder: 'Skip', value: v ? String(Math.round(v.value * 100) / 100) : '' });
     const done = (name, label, on) => {
       const box = input(name, { type: 'checkbox' });
@@ -474,9 +483,11 @@
   }
 
   // ── Several at once (setup) ────────────────────────────────
-  const schedule = (left) => L.monthly(left, state.settings.cardDay || 21, today(), state.settings.payday);
+  const schedule = (left, day) => L.monthly(left, day || state.settings.cardDay || 21, today(), state.settings.payday);
   // A purchase split this pay period has already paid its share of it.
-  const reschedule = (x, left) => x && x.split && x.next > today() ? { next: x.next, count: left } : schedule(left);
+  const reschedule = (x, left) => x && x.split && x.next > today() ? { next: x.next, count: left } : schedule(left, dayOf(x));
+  // A bank loan can have its own day, learned from your bank's reminder.
+  function dayOf(x) { return x && x.day ? x.day : x && x.type === 'loan' && x.next ? Number(x.next.slice(8)) : null; }
 
   const PLANS = {
     loan: { legend: 'Bank loan', each: 'Each month', left: 'Months left', hint: 'Car, personal…', add: 'Add a loan' },

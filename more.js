@@ -22,6 +22,9 @@
         ['Balances', 'wallet', 225, 'debit credit card account owed money', go.plan('money')],
         ['What’s coming up', 'clock', 265, 'due bills payments renewals next', go.plan('bills')],
       ]],
+      ['Ask', 'message', [
+        [game ? `Talk to ${A.play.nameOf()}` : 'Ask about your money', 'message', 280, 'chat ai assistant question help afford change add', go.open('talk')],
+      ]],
       ['Look back', 'chart', [
         ['Every purchase', 'list', 215, 'activity transactions history search calendar', go.show('activity')],
         ['Where the money goes', 'layers', 330, 'insights money flow categories trends shops', go.show('insights')],

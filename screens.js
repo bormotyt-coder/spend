@@ -334,6 +334,7 @@
       ],
       body: [
         h('div.quick', null,
+          h('button', { id: 'open-chat', onclick: () => A.open('talk') }, icon('message'), game ? `Ask ${A.play.nameOf()}` : 'Ask'),
           h('button', { id: 'open-whatif', onclick: () => A.open('whatif', 'buy') }, icon('calc'), 'What if?'),
           !A.lastText() && h('button', { id: 'open-paste', onclick: () => A.sheets.paste() }, icon('paste'), 'Paste texts'),
           h('button', { id: 'open-find', onclick: () => A.open('find') }, icon('search'), 'Find')),

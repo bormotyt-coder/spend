@@ -47,6 +47,7 @@
   A.render = (entering) => {
     if (!state.ready) return;                     // nothing loaded yet: keep the placeholder
     window.SpendLook.apply(state.settings.theme, state.settings.mode, state.settings.pattern);
+    if (state.tab === 'talk' && !entering && A.talk.typing()) { state.settings = A.L.settleCardBill(A.transactions(), state.settings); A.talk.draw(); return; }
     const first = !arrived;
     arrived = true;
     if (first) enter();
@@ -187,7 +188,7 @@
   let known;                                      // whose data is on screen
   async function onAuth() {
     const id = S.user ? S.user.id : null;
-    if (known !== undefined && known !== id) { state.rows = []; state.settings = Object.assign({}, S.DEFAULTS); counts.clear(); }
+    if (known !== undefined && known !== id) { A.talk.clear(); state.rows = []; state.settings = Object.assign({}, S.DEFAULTS); counts.clear(); }
     known = id;
     const last = S.cached();
     if (last) { state.rows = last.rows; state.settings = Object.assign({}, S.DEFAULTS, last.settings); state.ready = true; A.render(); }

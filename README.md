@@ -132,6 +132,14 @@ are the interface; `sw.js` lets the app open offline.
   Logos belong to their owners.
 - Typefaces: Onest (OFL, `fonts/LICENSE`) and Jersey 10 (OFL, `fonts/LICENSE-jersey`).
 
+## Talking to your character
+
+Optional. It connects the app to Claude with your own Anthropic key, and the app walks you through it (**Ask** on Home).
+
+- `brain.js` decides what it knows and what it may do. The app does the sums and sends the results; raw bank texts are never sent.
+- `talk.js` runs the chat. Plain purchases are added at once with an undo; every other change is shown first. Nothing can be deleted from the chat.
+- `companion.ts` is a Supabase Edge Function named `companion`. It holds the key (secret `ANTHROPIC_API_KEY`), answers only the account whose id is in `OWNER`, and fixes the model and reply length itself. Turn **Verify JWT** off for it: it checks the sign-in on its own.
+
 ## Tests
 
 `for t in tests/*.test.js; do node $t; done`

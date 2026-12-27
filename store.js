@@ -128,7 +128,7 @@
       check(await sb.from('spend_entries').delete().eq('user_id', user.id));
       check(await sb.from('spend_settings').delete().eq('user_id', user.id));
     }
-    for (const key of [L_ENTRIES, L_SETTINGS, L_CACHE, 'spend_setup', 'spend_hide']) localStorage.removeItem(key);
+    for (const key of [L_ENTRIES, L_SETTINGS, L_CACHE, 'spend_setup', 'spend_hide', 'spend_talk']) localStorage.removeItem(key);
   }
 
   // New Shortcut key. Only its hash is stored, so it can be shown just once.
@@ -154,6 +154,33 @@
     return rows.length ? rows[0].received_at : null;
   }
 
+  // ── The character's brain (companion.ts, in your Supabase project) ──
+  const BRAIN = `${URL_}/functions/v1/companion`;
+  const problem = (code) => Object.assign(new Error(code), { code });
+  // What's set up so far. Sent without headers, so even a missing function can answer.
+  async function brainStatus() {
+    const res = await fetch(BRAIN, { cache: 'no-store' });
+    if (res.status === 404) return { deployed: false };
+    if (res.status === 401) return { deployed: true, locked: true };
+    if (!res.ok) throw problem('down');
+    return Object.assign({ deployed: true }, await res.json());
+  }
+  // One exchange. Throws an error with a `code` that talk.js puts into words.
+  async function ask(body) {
+    const { data } = await sb.auth.getSession();
+    if (!data.session) throw problem('signed_out');
+    const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 140000);
+    try {
+      const res = await fetch(BRAIN, { method: 'POST', signal: stop.signal, body: JSON.stringify(body),
+        headers: { authorization: `Bearer ${data.session.access_token}`, apikey: KEY_, 'content-type': 'application/json' } });
+      const answer = await res.json().catch(() => ({}));
+      if (!res.ok) throw problem(typeof answer.error === 'string' ? answer.error : 'down');
+      return answer;
+    } catch (e) {
+      throw e.code && typeof e.code === 'string' ? e : problem(e.name === 'AbortError' ? 'slow' : navigator.onLine === false ? 'offline' : 'down');
+    } finally { clearTimeout(timer); }
+  }
+
   async function init(onAuthChange) {
     if (!sb) return;
     const { data } = await sb.auth.getSession();
@@ -168,13 +195,14 @@
   }
 
   window.SpendStore = {
-    init, cached, remember, DEFAULTS, list, add, reset, update, remove, getSettings, saveSettings, uploadLocal, newKey, testKey, latestText,
+    init, cached, remember, DEFAULTS, list, add, reset, update, remove, getSettings, saveSettings, uploadLocal, newKey, testKey, latestText, ask, brainStatus,
     signIn: async (email, password) => check(await sb.auth.signInWithPassword({ email, password })),
     signUp: async (email, password) => check(await sb.auth.signUp({ email, password })),
     signOut: async () => { localStorage.removeItem(L_CACHE); await sb.auth.signOut({ scope: 'local' }); },
     get user() { return user; },
     get cloudAvailable() { return !!sb; },
     configured,
+    dashboard: `https://supabase.com/dashboard/project/${(URL_.match(/^https:\/\/([a-z0-9]+)\.supabase\.co$/) || [])[1] || '_'}`,
     // What the Shortcut posts to. The publishable key travels in the link, so the
     // Shortcut needs no header.
     endpoint: `${URL_}/rest/v1/rpc/ingest_sms?apikey=${encodeURIComponent(KEY_)}`,

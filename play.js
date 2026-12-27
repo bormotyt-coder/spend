@@ -338,7 +338,8 @@
       play: () => [
         h('div.quick', null, h('button', { id: 'feed', disabled: !r.treats, onclick: feed }, X.treat(g.who), r.treats ? `Treat (${r.treats})` : 'No treats'),
           h('button', { id: 'play', onclick: arcade }, X.badge('coin'), 'Coin catch'), h('button', { id: 'pet', onclick: () => { pet(); say(awake ? pick(VOICE[g.who].pet, said && said.text) : FAINTED); } }, X.heart(true), 'Pet')),
-        h('section.card', { id: 'ask' }, heading('message', `Ask ${me}`), h('div.wrap.two', null, ASK.map(([q, answer]) => chip(q, () => { const [text, link, act] = answer(); if (current) current.act(act || 'talk'); say(text, link); upTop(); })))),
+        h('button.primary.wide', { id: 'open-talk', onclick: () => A.open('talk') }, icon('message'), `Talk to ${me}`),
+        h('section.card', { id: 'ask' }, heading('sparkles', 'Quick answers'), h('div.wrap.two', null, ASK.map(([q, answer]) => chip(q, () => { const [text, link, act] = answer(); if (current) current.act(act || 'talk'); say(text, link); upTop(); })))),
         h('section.card', { id: 'friend' }, heading('health', f.name), h('div.stat-line', null, h('b.pixel.big', null, `${f.level} of ${G.FRIEND.length}`), xpBar(f)),
           h('p.sub', null, f.top ? 'You two are inseparable.' : 'Pet, feed and play with them to learn the next trick. You earn a treat for every day in budget.'),
           h('div.wrap', null, G.TRICKS.map(t => t.at <= f.level ? chip(t.name, () => { if (current) current.act(t.id, 'star', 3); if (!awake) say(FAINTED); upTop(); }, { 'data-trick': t.id }) : h('button.chip', { disabled: true, 'data-trick': t.id }, icon('lock'), t.name)))),
@@ -432,6 +433,6 @@
     }, 700);
   }
 
-  A.play = { tapRoom, says, playing, game, room, hud, questCard, pickCard, setupStep, check, put, nameOf, wearing: () => game().wear, strip, portrait: () => X.portrait(game().who, 'happy', undefined, game().wear) };
+  A.play = { act: (...a) => current && current.act(...a), face: (how) => X.bust(game().who, how, game().wear), tapRoom, says, playing, game, room, hud, questCard, pickCard, setupStep, check, put, nameOf, wearing: () => game().wear, strip, portrait: () => X.portrait(game().who, 'happy', undefined, game().wear) };
   A.screens.den = den;
 })(window.App);

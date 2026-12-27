@@ -121,6 +121,15 @@ window.App = (function () {
       : svg('svg', { viewBox: b.box, 'aria-hidden': 'true' }, ...b.shapes.map(([t, a]) => svg(t, a)));
     return h(`span.badge.brand.${b.kind}`, { style: { '--brand': b.bg, '--brand-ink': b.fg }, role: 'img', 'aria-label': b.name }, art);
   }
+  // Something without a mark of its own: its first letter, always in the same colour.
+  function letter(name) {
+    const text = String(name || '').trim();
+    if (/insur|shield|takaful/i.test(text)) return badge({ icon: 'shield', hue: 205 });
+    const first = (text.match(/[\p{L}\p{N}]/u) || ['?'])[0].toUpperCase();
+    let hue = 7;
+    for (const c of text.toLowerCase()) hue = (hue * 31 + c.codePointAt(0)) % 360;
+    return h('span.badge.letter', { style: { '--ch': String(hue) }, 'aria-hidden': 'true' }, first);
+  }
   const heading = (name, text) => h('h2', null, icon(name), h('span', null, text));
 
   // ── Model: stored row → transaction ────────────────────────
@@ -292,6 +301,6 @@ window.App = (function () {
   return {
     P, L, S, T: window.SpendStats, state, h, svg, icon, localDate, today, periodOf, shortDate, monthYear, periodName, weekday, dayName, atNoon,
     number, money, whole, wholeUp, amount, amountFrom, optionalAmount, sum, categories, category, badge, transactions, lastText, ago,
-    logo, heading, meter, limitMeter, tooFast, segmented, field, input, moneyInput, toast, sheet, countUp, burst, confetti, sparks, calm, MONTHS,
+    logo, letter, heading, meter, limitMeter, tooFast, segmented, field, input, moneyInput, toast, sheet, countUp, burst, confetti, sparks, calm, MONTHS,
   };
 })();

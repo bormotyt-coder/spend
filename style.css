@@ -172,8 +172,6 @@ body:has(dialog[open]) main { overflow: hidden; }
 .end { display: flex; flex-direction: column; align-items: flex-end; text-align: right; }
 .badge { width: 42px; height: 42px; flex: none; display: grid; place-items: center; border-radius: 14px; background: oklch(var(--badge-l) var(--badge-c) var(--ch)); color: oklch(var(--badge-ink) .11 var(--ch)); }
 .badge.off { background: var(--sunk); color: var(--muted); }
-.date-chip { width: 42px; flex: none; text-align: center; font-size: 12px; line-height: 1.15; color: var(--muted); }
-.date-chip b { display: block; font-size: 19px; color: var(--ink); }
 .meter { display: block; height: 7px; border-radius: 4px; background: var(--sunk); overflow: hidden; margin: 0 0 12px 54px; }
 .meter-fill { display: block; height: 100%; border-radius: 4px; background: var(--accent); }
 .meter-fill.over { background: var(--bad); }
@@ -992,3 +990,44 @@ details.extra-fields[open] > summary::after { content: '–'; }
 .todo h2 .step-mark .icon { width: 15px; height: 15px; color: var(--on-accent); }
 .todo a.link, #talk-guide a.link { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; color: var(--accent); font-weight: 600; text-decoration: none; }
 @media (prefers-reduced-motion: reduce) { .dots i, .msg, .card.change { animation: none; } }
+
+/* ── Logo ───────────────────────────────────────────────────── */
+.badge.letter { font-family: Jersey, Onest, system-ui, sans-serif; font-size: 27px; line-height: 1; }
+.picks .badge.letter { font-size: 18px; } .usual .badge.letter { font-size: 21px; } .story-slide .badge.letter { font-size: 46px; }
+.logo-mark, .logo-word { display: block; overflow: visible; flex: none; fill: none; }
+.logo-mark .asleep { display: none; }
+.lockup { display: flex; align-items: center; gap: 9px; color: var(--on-hero); }
+button.lockup, .top button.lockup { min-height: 44px; margin-right: auto; padding: 0; background: none; border: 0; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+.lockup .logo-mark { width: 39px; height: 39px; margin-top: -4px; }
+.lockup .logo-word { width: 78px; height: 26px; }
+.lockup.big { margin: 6px 0 18px; }
+.lockup.big .logo-mark { width: 78px; height: 78px; }
+.lockup.big .logo-word { width: 156px; height: 52px; }
+h1.with-logo { display: flex; align-items: center; gap: 10px; }
+.with-logo .logo-mark { width: 26px; height: 26px; margin-top: -3px; }
+.top .hello { font-size: 19px; margin: 2px 0 6px; line-height: 1.15; }
+.lockup.flip .coin { animation: coin-hop .5s steps(9) both; }
+.lockup.flip .all { transform-origin: 13px 26px; animation: squash .3s .4s steps(4) both; }
+@keyframes coin-hop { 45% { transform: translateY(-7px); } }
+@keyframes squash { 40% { transform: scale(1.07, .88); } }
+
+/* Opening: starts exactly like the launch picture, so there's no jump. */
+#boot { --tall: 100vh; position: fixed; inset: 0; z-index: 1000; background: #0b3d4e; color: #fff; transition: opacity .28s; touch-action: none; }
+#boot .logo-mark, #boot .logo-word { position: absolute; left: 50%; }
+#boot .logo-mark { width: 130px; height: 130px; top: calc(var(--tall) * .42 - 65px); margin-left: -65px; }
+#boot .logo-word { width: 156px; height: 52px; top: calc(var(--tall) * .42 + 88px); margin-left: -76px; }
+#boot .coin { animation: coin-in .55s .1s both; }
+#boot .all { transform-origin: 13px 26px; animation: squash .3s .4s steps(4) both, waiting-hop .7s 1.5s steps(5) infinite; }
+#boot .awake { animation: appear .01s .58s both; }
+#boot .asleep { display: inline; animation: appear .01s .58s reverse both; }
+#boot .logo-word g { animation: letter-in .3s calc(.55s + var(--i) * .07s) steps(5) both; }
+#boot .l1 { --i: 1; } #boot .l2 { --i: 2; } #boot .l3 { --i: 3; } #boot .l4 { --i: 4; } #boot .l5 { --i: 6; } #boot .l0 { --i: 0; }
+#boot.gone { opacity: 0; pointer-events: none; }
+@keyframes coin-in { 0% { transform: translateY(-64px); animation-timing-function: steps(9); } 58% { transform: translateY(9px); animation-timing-function: steps(5); } 80% { transform: translateY(-4px); animation-timing-function: steps(3); } 100% { transform: none; } }
+@keyframes appear { from { opacity: 0; } to { opacity: 1; } }
+@keyframes letter-in { from { transform: translateY(6px); opacity: 0; } 60% { transform: translateY(-2px); opacity: 1; } }
+@keyframes waiting-hop { 40% { transform: translateY(-3px); } }
+@media (prefers-reduced-motion: reduce) {
+  #boot *, .lockup * { animation: none !important; }
+  #boot .asleep { display: none; }
+}

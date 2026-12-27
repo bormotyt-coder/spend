@@ -6,7 +6,7 @@
   'use strict';
   const { L, T, P, state, h, icon, today, shortDate, monthYear, periodName, dayName, weekday, money, whole, wholeUp, amount, sum, category, badge, logo, heading,
     meter, limitMeter, toast, MONTHS } = A;
-  const { dayCard, view, row, txRow, list, calm, plural, spentOnly, mark, limitText, goalChart, goalChip, debtChart, more, empty, counting, periodNav, TYPES, TYPES_BY } = A.kit;
+  const { dayCard, view, row, txRow, list, calm, plural, spentOnly, mark, dueMark, limitText, goalChart, goalChip, debtChart, more, empty, counting, periodNav, TYPES, TYPES_BY } = A.kit;
 
   const FIXED = L.FIXED.map(([id]) => id);
   const EVERY = { month: 'a month', '2weeks': 'every 2 weeks', year: 'a year' };
@@ -321,7 +321,7 @@
           big(date > today() ? 'Due' : 'Spent', date > today() ? amount(due.reduce((a, u) => a + u.amount, 0)) : amount(sum(spentOnly(mine))), d && !d.future && d.allowance !== null ? `Your amount was ${whole(d.allowance)}` : null)],
         body: [
           d && !d.future && d.allowance > 0 && card('used', 'gauge', d.over ? 'Went over' : 'Within your amount', limitMeter(spent / d.allowance, null), h('p.sub.private', null, d.over ? `Over by ${wholeUp(spent - d.allowance)}` : `${whole(d.allowance - spent)} to spare`)),
-          due.length > 0 && card('due', 'calendar', 'Due', list(due.map(u => row({ lead: mark(u.name, u.kind === 'sub' ? 'subs' : 'loans'), title: u.name, sub: 'Already set aside', end: amount(u.amount), onclick: () => A.open(u.kind === 'sub' ? 'sub' : 'debt', u.id) })))),
+          due.length > 0 && card('due', 'calendar', 'Due', list(due.map(u => row({ lead: dueMark(u), title: u.name, sub: 'Already set aside', end: amount(u.amount), onclick: () => A.open(u.kind === 'sub' ? 'sub' : 'debt', u.id) })))),
           mine.length || date <= today() ? txs('list', 'What happened', mine) : !due.length && empty('calendar', 'Nothing due', 'This day is all yours.'),
           date <= today() && h('button.wide', { id: 'add-here', onclick: () => A.sheets.entry(null, { date }) }, icon('plus'), 'Add a purchase on this day'),
         ],

@@ -44,8 +44,11 @@
   addEventListener('pageshow', fit);
   fit();
 
+  let opening;                                    // waiting for the opening animation
   A.render = (entering) => {
     if (!state.ready) return;                     // nothing loaded yet: keep the placeholder
+    if (!window.SpendLogo.open) { opening = opening || window.SpendLogo.ready.then(() => A.render()); return; }
+    requestAnimationFrame(window.SpendLogo.lift);
     window.SpendLook.apply(state.settings.theme, state.settings.mode, state.settings.pattern);
     if (state.tab === 'talk' && !entering && A.talk.typing()) { state.settings = A.L.settleCardBill(A.transactions(), state.settings); A.talk.draw(); return; }
     const first = !arrived;
@@ -140,7 +143,7 @@
     }
     state.ready = true;
     A.render();
-    if (ok) A.play.check();
+    if (ok) window.SpendLogo.ready.then(() => A.play.check());
     return ok;
   };
 
@@ -198,7 +201,7 @@
         if (n) toast(`Moved ${n} from this phone to your account`);
       } catch (e) { toast(e.message); }
     }
-    if (await A.refresh()) A.setup.maybe();
+    if (await A.refresh()) { await window.SpendLogo.ready; A.setup.maybe(); }
   }
 
   S.init(onAuth).then(onAuth, onAuth);

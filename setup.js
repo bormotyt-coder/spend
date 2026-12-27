@@ -38,7 +38,7 @@
 
       const STEPS = [
         () => ({
-          title: 'Know what you can spend today.',
+          title: 'Know what you can spend today.', logo: true,
           body: [h('p', null, 'Spend reads your bank texts, sets aside your bills and savings, and gives you one number for the day.')],
           next: S.cloudAvailable && !S.user ? 'Set up without an account' : 'Get started',
           first: S.cloudAvailable && !S.user && [
@@ -92,6 +92,7 @@
           h('div.setup-top', null,
             h('div.steps-bar', { role: 'img', 'aria-label': `Step ${step + 1} of ${STEPS.length}` }, STEPS.map((_, i) => h(`i${i <= step ? '.on' : ''}`))),
             manual && h('button.round', { id: 'setup-close', 'aria-label': 'Close', onclick: () => mine.close() }, icon('x'))),
+          s.logo && h('div.lockup.big', null, window.SpendLogo.mark(), window.SpendLogo.word()),
           h('h1', null, s.title), h('div.setup-body', null, s.body), err,
           h('footer', null, s.first, h(`button.on-hero${s.first ? '.ghost' : ''}`, { id: 'setup-next' }, s.next || 'Continue'),
             step > 0 && h('button.on-hero.ghost', { onclick() { step--; draw(true); } }, 'Back'), step === 0 && h('button.on-hero.ghost', { id: 'setup-skip', onclick: done }, 'Skip setup')));

@@ -568,7 +568,7 @@
   ];
   const picker = (onPick) => h('div.picks', { role: 'group', 'aria-label': 'Common subscriptions' }, COMMON.map((common) =>
     h('button', { 'data-id': common[1], onclick: (ev) => onPick(common, ev) },
-      A.logo(common[0], badge({ icon: 'subs', hue: 285 })), common[0])));
+      A.logo(common[0], A.letter(common[0])), common[0])));
 
   function subRows() {
     const box = h('div.repeat');

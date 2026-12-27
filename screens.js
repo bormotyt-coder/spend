@@ -7,7 +7,8 @@
   const { L, S, T, state, h, svg, icon, today, shortDate, monthYear, periodName, dayName, money, whole, wholeUp, amount, sum,
     category, badge, logo, heading, meter, limitMeter, tooFast, segmented, toast, MONTHS } = A;
   // A category badge, or the shop's own mark when we know it.
-  const mark = (name, categoryId) => logo(name, badge(category(categoryId)));
+  const mark = (name, categoryId) => logo(name, categoryId === 'subs' ? A.letter(name) : badge(category(categoryId)));
+  const dueMark = (u) => { const d = u.kind === 'debt' && (state.settings.debts || []).find(x => x.id === u.id); return d ? logo(`${d.match || ''} ${d.name}`, badge(d.type === 'cardbill' ? { icon: 'card', hue: 15 } : category('loans'))) : (state.settings.subs || []).filter(x => x.id === u.id).map(x => mark(`${x.name} ${x.match || ''}`, 'subs'))[0] || mark(u.name, 'subs'); };
   // A number that rolls up when you arrive and when it changes.
   const counting = (key, value) => { const n = amount(value); n.dataset.count = String(value); n.dataset.key = key; return n; };
   A.homeCards = () => {
@@ -93,7 +94,7 @@
   const list = (rows) => h('ul.rows', null, rows);
   const more = (text, onclick) => h('button.link', { onclick }, text);
   const empty = (name, title, text, action) => h('div.empty', null, icon(name), h('h3', null, title), h('p', null, text), action);
-  const title = (text) => h('div.title-row', null, h('h1', null, text), h('button.round', { id: 'open-find', 'aria-label': 'Find anything', onclick: () => A.open('find') }, icon('search')));
+  const title = (text) => h('div.title-row', null, h('h1.with-logo', null, window.SpendLogo.mark(), text), h('button.round', { id: 'open-find', 'aria-label': 'Find anything', onclick: () => A.open('find') }, icon('search')));
   // The strip of landscape at the foot of a tab's header, if there's a character to walk in it.
   const strip = () => A.play.playing() && 'walk';
   const periodNav = (v) => h('div.period-nav', null,
@@ -202,7 +203,7 @@
       return h('section.card', { id: 'upcoming' }, heading('calendar', 'Coming up'),
         h('p.sub.private', null, due ? `${money(due)} due before payday, already set aside.` : 'Nothing more due before payday.'),
         list(next.slice(0, most).map(u => row({
-          lead: logo(u.name, h('span.date-chip', null, h('b', null, String(Number(u.date.slice(8)))), MONTHS[Number(u.date.slice(5, 7)) - 1])),
+          lead: dueMark(u),
           title: u.name, sub: u.date < payday ? dayName(u.date) : `After payday, ${shortDate(u.date)}`, end: amount(u.amount), onclick: () => A.open(u.kind, u.id),
         }))), next.length > most && more(`See all ${next.length}`, () => A.show('plan', { planTab: 'bills' })));
     },
@@ -325,9 +326,10 @@
     return {
       cls: game && 'game',
       head: [
-        h('div.title-row', null, h('h1.hello', { id: 'hello' }, s.name ? `${hello}, ${s.name}` : hello),
+        h('div.title-row', null, h('button.lockup', { id: 'logo', 'aria-label': 'Spend', onclick: (ev) => { const n = ev.currentTarget; n.classList.remove('flip'); void n.offsetWidth; n.classList.add('flip'); } }, window.SpendLogo.mark(), window.SpendLogo.word()),
           h('button.round', { id: 'hide', 'aria-label': A.hidden() ? 'Show amounts' : 'Hide amounts', onclick: () => A.toggleHidden() }, icon(A.hidden() ? 'eyeoff' : 'eye')),
           h('button.avatar', { id: 'open-you', 'aria-label': 'You and settings', onclick: () => A.open('you') }, s.name ? [...s.name][0].toUpperCase() : icon('sliders'))),
+        h('h1.hello', { id: 'hello' }, s.name ? `${hello}, ${s.name}` : hello),
         game && A.play.hud(),
         hero(v),
         game && A.play.room(v.state, 'button.scene', { id: 'room', 'aria-label': `Open ${A.play.nameOf()}’s room`, onclick: (ev) => A.play.tapRoom(ev) }),
@@ -408,7 +410,7 @@
       h('section.day-group', { id: 'day' }, h('h3', null, h('button.day-link', { onclick: () => A.open('day', state.day) }, dayName(state.day), icon('right')), group.length > 0 && amount(sum(spentOnly(group)))),
         h('div.card', null, group.length || ahead.length ? list([
           ...group.map(txRow),
-          ...ahead.map(u => row({ lead: logo(u.name, h('span.badge', { style: { '--ch': '265' } }, icon('calendar'))), title: u.name, sub: 'Due, already set aside', end: amount(u.amount), onclick: () => A.open(u.kind, u.id) })),
+          ...ahead.map(u => row({ lead: dueMark(u), title: u.name, sub: 'Due, already set aside', end: amount(u.amount), onclick: () => A.open(u.kind, u.id) })),
         ]) : h('p.sub', null, state.day > today() ? 'Nothing due.' : 'Nothing spent.'))),
     ];
   }
@@ -783,7 +785,7 @@
     };
   }
 
-  A.kit = { dayCard, view, row, txRow, list, calm, plural, spentOnly, mark, limitText, goalChart, goalChip, debtChart, more, empty, counting, periodNav, TYPES, TYPES_BY };
+  A.kit = { dayCard, view, row, txRow, list, calm, plural, spentOnly, mark, dueMark, limitText, goalChart, goalChip, debtChart, more, empty, counting, periodNav, TYPES, TYPES_BY };
   A.screens = { home, activity, insights, plan, you };
 
 })(window.App);

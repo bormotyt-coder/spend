@@ -132,6 +132,10 @@ are the interface; `sw.js` lets the app open offline.
   Logos belong to their owners.
 - Typefaces: Onest (OFL, `fonts/LICENSE`) and Jersey 10 (OFL, `fonts/LICENSE-jersey`).
 
+## Logo
+
+`logo.js` holds the wallet and wordmark as rows of pixels, and plays the opening animation. After changing it, run `node tools/make-icons.js` to redraw the Home Screen icons and launch screens. Shop logos are in `brands.js`, made by `tools/make-brands.js`; anything without one gets its first letter.
+
 ## Talking to your character
 
 Optional. It connects the app to Claude with your own Anthropic key, and the app walks you through it (**Ask** on Home).

@@ -157,6 +157,10 @@ to add, pull a page down to check for new purchases. 8-bit sounds are off until
 you turn them on in You; that choice stays on the phone. Everything can also be
 reached by tapping.
 
+## The keyboard
+`keyboard.js`: when it opens, the app ends where the keyboard starts instead of
+sliding up. The tab bar steps aside and the chat box sits on the keyboard.
+
 ## Talking to your character
 
 Optional. It connects the app to Claude with your own Anthropic key, and the app walks you through it (**Ask** on Home).

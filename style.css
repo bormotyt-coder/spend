@@ -983,7 +983,10 @@ details.extra-fields[open] > summary::after { content: '–'; }
 .composer:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
 .composer .round { flex: none; width: 44px; height: 44px; min-height: 44px; background: var(--accent); color: var(--on-accent); }
 .composer .round:disabled { opacity: .45; }
-#talk-cost { min-height: 18px; margin-top: -4px; font-size: 13px; }
+#talk-cost { font-size: 13px; }
+#talk-cost:empty { display: none; }
+/* The message box stays in reach while you read back. */
+.composer { position: sticky; z-index: 3; bottom: 0; }
 .todo > p { margin: 10px 0; }
 #talk-guide p + p { margin-top: 10px; }
 .todo h2 { display: flex; align-items: center; gap: 10px; }
@@ -1193,3 +1196,9 @@ li.dragging > .row { transition: none; }
 .pull .logo-mark { width: 32px; height: 32px; rotate: var(--turn, 0deg); }
 .pull.busy .logo-mark { animation: coin-spin .7s linear infinite; }
 @keyframes coin-spin { 50% { transform: scaleX(.08); } }
+
+/* ── The keyboard is up (keyboard.js) ───────────────────────── */
+.typing .tabbar { translate: 0 40px; opacity: 0; visibility: hidden; pointer-events: none; transition: none !important; }
+.typing main { padding-bottom: 10px; }
+.typing #talk-cost { display: none; }
+.typing .toast { bottom: calc(var(--keys, 0px) + 78px); }

@@ -338,7 +338,7 @@
         on && chat.log.length > 0 && h('button.round', { id: 'talk-new', 'aria-label': 'New chat', onclick() { if (!chat.busy) { chat = blank(); A.render(); } } }, icon('refresh'))),
       game && A.play.room(st, 'button.scene', { 'aria-label': `Pet ${me()}`, onclick: () => A.play.act('pet', 'heart', 3) })],
       bar: false,
-      body: on ? [h('div.chat-log', { id: 'talk-log', role: 'log' }, lines()), composer(), h('p.sub.center', { id: 'talk-cost' })] : guide(),
+      body: on ? [h('div.chat-log', { id: 'talk-log', role: 'log' }, lines()), h('p.sub.center', { id: 'talk-cost' }), composer()] : guide(),
     };
   };
   A.talk = { draw, typing, clear() { chat = blank(); setup = null; }, get chat() { return chat; } };

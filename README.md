@@ -161,6 +161,10 @@ reached by tapping.
 `keyboard.js`: when it opens, the app ends where the keyboard starts instead of
 sliding up. The tab bar steps aside and the chat box sits on the keyboard.
 
+## Fonts
+
+Both are served from `fonts/`. The service worker saves them before a new version takes over and then always uses the saved copy. If one still fails to load, `fonts.js` asks again, and once more whenever you come back to the app. A changed font file needs a new name.
+
 ## What they're up to
 
 Each time you open the app, or come back after two minutes, your character is in the middle of something. There are over 130 of these skits, in `skits.js` (any day) and `antics.js` (money, calendar and night).

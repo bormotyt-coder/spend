@@ -5,7 +5,7 @@
 (function (A) {
   'use strict';
   const { L, T, state, h, icon, segmented, today, dayName, money, whole, wholeUp, category, heading, toast } = A;
-  const G = window.SpendGame, X = window.SpendPixel;
+  const G = window.SpendGame, X = window.SpendPixel, N = window.SpendAntics;
   const list = (items) => h('ul.rows', null, items);
   const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
   // Petting and playing change the game many times a minute, so those changes
@@ -57,6 +57,73 @@
   const hold = (canvas, k) => { canvas.style.height = `${tall[k + innerWidth] || (k === 'room' ? 156 : 46)}px`; };
   const held = (canvas, k) => { tall[k + innerWidth] = parseFloat(canvas.style.height); };
   let current = null;
+
+  // ── What they're up to when you open the app ───────────────
+  // A different one each time, to suit the hour, the date and your spending
+  // (antics.js). Which ones you've had lately is remembered on this phone.
+  const SEEN = 'spend_skits', AWAY_FOR = 2 * 60e3;
+  let arrived = 0, due = true, showing = null, left = 0;
+  const seen = () => { try { const x = JSON.parse(localStorage.getItem(SEEN) || '[]'); return Array.isArray(x) ? x : []; } catch { return []; } };
+  const keep = (ids) => { try { localStorage.setItem(SEEN, JSON.stringify(ids.slice(-N.KEEP))); } catch { /* storage off */ } };
+  function moment(st, r, m) {
+    const at = new Date(), start = A.periodOf(today()), day = Number(today().slice(8)), month = Number(today().slice(5, 7)), hour = at.getHours();
+    const mine = A.transactions().filter(t => t.kind === 'expense' && (t.date === today() || t.date === L.addDays(today(), -1) && t.category === 'fun'));
+    const { ramadan, eid } = N.hijri(at), since = T.daysBetween(start, today());
+    return { hour, date: day, month, weekday: at.getDay(), sincePayday: since, toPayday: since ? T.daysBetween(today(), L.shiftPeriod(start, 1)) : 0,
+      mood: m, good: !!st && m === 'happy' && st.leftToday >= st.daily * .5, none: !!st && !st.spentToday, streak: r.streak, place: placeOf(r),
+      hot: month > 4 && month < 11, ramadan, eid, fasting: ramadan && hour >= 5 && hour < 18,
+      has: (id) => mine.some(t => t.category === id), big: mine.some(t => t.value >= Math.max(300, st ? st.daily * 1.5 : 0)) };
+  }
+  function pickSkit(m) {
+    const ids = seen(), id = N.choose(m, ids);
+    if (id) keep([...ids.filter(x => x !== id), id]);
+    return id;
+  }
+  // Called once the room is on the page.
+  function arrive(st, r, m) {
+    if (m === 'faint' || !current) return;
+    const c = moment(st, r, m), key = [m, c.toPayday, c.good].join();
+    current.options.pickSkit = () => pickSkit(c);
+    // What was saved here shows first. If the latest purchases change the picture
+    // right after, so does what they're doing.
+    const stale = showing && Date.now() - arrived < 5000 && key !== showing.key && current.skit === showing.id && !current.options.pokes;
+    if (!due && !stale) return;
+    if (stale) keep(seen().filter(x => x !== showing.id)); else arrived = Date.now();
+    due = false;
+    showing = { id: pickSkit(c), key };
+    if (showing.id) current.perform(showing.id);
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) left = Date.now(); else if (left && Date.now() - left > AWAY_FOR) due = true;
+  });
+  // Tapped in the middle of it. Counts as a pat, too.
+  function poke() {
+    const line = current.poke();
+    A.sound.play('tap');
+    if (game().daily?.on !== today() || game().daily.pets < 5) spend('pet');
+    return line;
+  }
+  // On Home they borrow the speech bubble, then hand it back.
+  let mutter = 0, muttered = null;                  // { text, until }
+  function aside(text) {
+    muttered = { text, until: Date.now() + Math.max(3400, text.length * 85) };
+    borrow(true);
+  }
+  // Again after Home is redrawn, which saving the pat does.
+  function borrow(fresh) {
+    const bubble = $('message'), words = bubble?.querySelector('span');
+    clearTimeout(mutter);
+    if (!words || !muttered || muttered.until <= Date.now()) return;
+    if (bubble.back) bubble.back();
+    const was = words.textContent, blur = bubble.classList.contains('private'), bad = bubble.classList.contains('bad');
+    bubble.style.minHeight = `${bubble.offsetHeight}px`;
+    bubble.classList.remove('private', 'bad'); bubble.classList.add('aside');
+    if (fresh) bubble.classList.add('pop');
+    words.textContent = muttered.text;
+    bubble.back = () => { words.textContent = was; bubble.classList.toggle('private', blur); bubble.classList.toggle('bad', bad); bubble.classList.remove('aside', 'pop'); bubble.style.minHeight = ''; bubble.back = null; };
+    mutter = setTimeout(() => bubble.back && bubble.back(), muttered.until - Date.now());
+  }
+
   function room(st, tag = 'button.scene', props = {}) {
     const r = read(), m = mood(st, r), canvas = h('canvas.px', { 'aria-hidden': 'true' });
     const box = h(tag, props, canvas);
@@ -66,7 +133,7 @@
     queueMicrotask(() => {
       if (canvas.isConnected) current = X.scene(canvas, Object.assign({}, kept && kept.who === r.who && kept.place === placeOf(r) ? kept : null, { held: null, who: r.who, mood: m, sky: sky(m), items: r.room, trophies: r.wins.debt,
         theme: theme(), wear: r.wear, wall: r.wall, floor: r.floor, layout: r.layout, place: placeOf(r) }));
-      if (canvas.isConnected) held(canvas, 'room');
+      if (canvas.isConnected) { held(canvas, 'room'); arrive(st, r, m); borrow(); }
     });
     return box;
   }
@@ -227,7 +294,7 @@
   function touch(ev) {
     if (!current) return;
     const { id, x } = current.hit(ev);
-    if (id === 'who') { if (current.options.mood === 'faint') { current.act('pet'); say(FAINTED); return; } pet(); say(pick(VOICE[game().who].pet, said && said.text)); return; }
+    if (id === 'who') { if (current.options.mood === 'faint') { current.act('pet'); say(FAINTED); return; } if (current.skit) { say(poke()); return; } pet(); say(pick(VOICE[game().who].pet, said && said.text)); return; }
     if (id === 'floor') { current.go(x); return; }
     if (id === 'wall') return;
     if (current.options.place === 'arcade' && id === 'coin') { arcade(); return; }
@@ -236,8 +303,11 @@
     if (away) { if (away[id]) say(away[id]()); return; }
     if (LINKED[id]) say(...LINKED[id]); else if (TOUCH[id]) say(TOUCH[id]());
   }
-  // On Home, a tap on them is a pat. Anywhere else goes in.
-  function tapRoom(ev) { if (current && ev.detail && current.hit(ev).id === 'who' && current.options.mood !== 'faint') pet(); else A.open('den'); }
+  // On Home, a tap on them is a pat, or a surprise if they're busy. Anywhere else goes in.
+  function tapRoom(ev) {
+    if (!current || !ev.detail || current.hit(ev).id !== 'who' || current.options.mood === 'faint') { A.open('den'); return; }
+    if (current.skit) aside(poke()); else pet();
+  }
   function feed() {
     if (!read().treats || !current) return;
     if (!current.act('eat')) { say(FAINTED); return; }

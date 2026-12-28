@@ -161,6 +161,15 @@ reached by tapping.
 `keyboard.js`: when it opens, the app ends where the keyboard starts instead of
 sliding up. The tab bar steps aside and the chat box sits on the keyboard.
 
+## What they're up to
+
+Each time you open the app, or come back after two minutes, your character is in the middle of something. There are over 130 of these skits, in `skits.js` (any day) and `antics.js` (money, calendar and night).
+
+- **Which one** is picked by `choose()` in `antics.js`: the hour, days to payday, how your spending is going, what you bought today, where they live, and special days. None of the last 60 comes back until everything else that fits has had a turn. The list of recent ones is `spend_skits` in this browser only.
+- **Tapping them** plays that skit's reaction, and their line borrows the speech bubble for a few seconds. Several have more than one. It counts as a pat.
+- **They stop** for a chat, a pat or a treat, and don't start if they've fainted. With Reduce Motion on, a skit is a still picture.
+- **To add one**, write another `S(id, when, pose, draw, poke, more)`. The top of `skits.js` explains each part.
+
 ## Talking to your character
 
 Optional. It connects the app to Claude with your own Anthropic key, and the app walks you through it (**Ask** on Home).

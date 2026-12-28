@@ -130,7 +130,7 @@
       check(await sb.from('spend_entries').delete().eq('user_id', user.id));
       check(await sb.from('spend_settings').delete().eq('user_id', user.id));
     }
-    for (const key of [L_ENTRIES, L_SETTINGS, L_CACHE, 'spend_setup', 'spend_hide', 'spend_talk', 'spend_sound']) localStorage.removeItem(key);
+    for (const key of [L_ENTRIES, L_SETTINGS, L_CACHE, 'spend_setup', 'spend_hide', 'spend_talk', 'spend_sound', 'spend_skits']) localStorage.removeItem(key);
   }
 
   // New Shortcut key. Only its hash is stored, so it can be shown just once.

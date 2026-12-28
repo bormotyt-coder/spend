@@ -23,7 +23,7 @@ window.SpendPixel = (function () {
 
   // ── The room ───────────────────────────────────────────────
   // 168 wide and 72 high, floor from 50 down. `x0` centres it on other widths.
-  const U = window.SpendPuppet, S = U.S, PL = window.SpendPlaces;
+  const K_ = window.SpendSkits, U = window.SpendPuppet, S = U.S, PL = window.SpendPlaces;
   const RH = 72, FLOOR = 50, RW = 168;
   const FURNITURE = {
     rug(r) {
@@ -121,9 +121,10 @@ window.SpendPixel = (function () {
   // Little things that float about. Each is drawn at a whole pixel.
   const BIT = {
     heart: ['.r.r.', 'rwrrr', 'rrrrr', '.rrr.', '..r..'], note: ['..yy', '..y.', '..y.', 'yyy.', 'yyy.'], star: ['..y..', '.yyy.', 'yywyy', '.yyy.', '..y..'], drop: ['.b.', 'bbb', 'bwb'], crumb: ['oo'], coin: ['.yy.', 'ywyy', 'yyyy', '.yy.'],
+    bubble: ['.bb.', 'b.wb', 'b..b', '.bb.'], snow: ['w.w', '.w.', 'w.w'], puff: ['.ww.', 'wwww', '.ww.'], leaf: ['.g', 'gg'], feather: ['..w', '.ww', 'ww.'], flame: ['.r.', 'ryr', 'yyy'], bill: ['ggggg', 'gwwwg', 'ggggg'], red: ['rr'], gold: ['yy'], blue: ['bb'], zap: ['.y', 'yy', 'y.'],
     zed: ['wwww', '..w.', '.w..', 'wwww'], what: ['.ww.', 'w..w', '..w.', '....', '..w.'], spark: ['w'],
   };
-  const BITS = { r: '#ff4d6a', w: '#ffffff', y: '#ffd34d', b: '#6fd0ff', o: '#d9a468' };
+  const BITS = { r: '#ff4d6a', w: '#ffffff', y: '#ffd34d', b: '#6fd0ff', o: '#d9a468', g: '#5fbf6e' };
 
   function room(ctx, w, o) {
     const x0 = Math.floor((w - RW) / 2), f = o.frame, theme = o.theme || 'hibiscus', { trim, cloth } = PL.look(theme);
@@ -203,7 +204,44 @@ window.SpendPixel = (function () {
   const boxOf = (o, id) => { const [x, y, w, h] = BOX[id]; return id === 'piggy' && o.items.includes('books') ? [x - 55 + shift(o, id), y - 22, w, h] : [x + shift(o, id), y, w, h]; };
   const within = (id, dx) => Math.round(Math.max(-BOX[id][0], Math.min(RW - BOX[id][0] - BOX[id][2], dx)));
   // The character: o.x is where they stand, o.act what they're up to, o.t how far into it.
+  // A skit (skits.js): a pose, with props behind and in front. Everything is
+  // measured from between their feet, so it works for everyone, anywhere.
+  function perform(ctx, x0, o) {
+    const skit = K_.get(o.skit), gag = o.gag === null ? null : skit.poke[o.gag], t = gag ? o.g : o.t, now = gag || skit;
+    const { base, dx = 0, dy = 0, rot = 0, sx = 1, sy = 1, alpha = 1, hide, ...own } = (now.pose || skit.pose || (() => ({})))(t, o);
+    const pose = Object.assign({}, base && U.pose(base, t), own), cx = x0 + Math.round(o.x), feet = 66;
+    const r = (x, y, w, h, c) => { ctx.fillStyle = c; ctx.fillRect(Math.round(cx + x), Math.round(feet + y), w, h); };
+    const j = U.joints(o.who, pose, t), move = (p) => ({ x: p.x + Math.round(dx), y: p.y - Math.round(dy) });
+    const k = { r, f: o.frame, who: o.who, o, L: move(j.L), R: move(j.R), head: move(j.head), eyes: move(j.eyes), treat: U.treat(o.who),
+      // An outlined box with a lit top edge.
+      b(x, y, w, h, c, lit = '#ffffff66') { r(x, y, w, h, K); r(x + 1, y + 1, w - 2, h - 2, c); if (lit) r(x + 1, y + 1, w - 2, 1, lit); },
+      disc(x, y, n, c) { for (let i = -n; i <= n; i++) { const q = Math.floor(Math.sqrt(n * n - i * i) + .3); r(x - q, y + i, q * 2 + 1, 1, c); } },
+      line(x1, y1, x2, y2, c, w = 1) { const n = Math.max(Math.abs(x2 - x1), Math.abs(y2 - y1), 1); for (let i = 0; i <= n; i++) r(x1 + (x2 - x1) * i / n, y1 + (y2 - y1) * i / n, w, w, c); },
+      bit: (kind, x, y) => paint(ctx, BIT[kind], BITS, Math.round(cx + x), Math.round(feet + y)),
+      art: (rows, pal, x, y) => paint(ctx, rows, pal, Math.round(cx + x), Math.round(feet + y)),
+      treatAt: (x, y, n = 6) => paint(ctx, TREAT[U.treat(o.who)].slice(0, n), TREATS, Math.round(cx + x), Math.round(feet + y)),
+      dim: (n, c = '#0d0a2e') => { ctx.save(); ctx.globalCompositeOperation = 'source-atop'; ctx.globalAlpha = n; ctx.fillStyle = c; ctx.fillRect(0, 0, ctx.canvas.width, RH); ctx.restore(); },
+      // Another one of them: in a mirror, a photo or a hammock.
+      me(more, x = 0, y = 0, size = 1) { ctx.save(); ctx.imageSmoothingEnabled = false; ctx.translate(Math.round(cx + x), Math.round(feet + y)); ctx.scale(size, Math.abs(size)); ctx.drawImage(U.draw(o.who, Object.assign({}, pose, more), t, 'calm', o.wear), -20, -38 - U.UP); ctx.restore(); },
+    };
+    const back = gag && 'back' in gag ? gag.back : skit.back, front = gag && 'draw' in gag ? gag.draw : skit.draw;
+    if (back) back(k, t);
+    if (!hide) {
+      const slim = Math.max(5, 12 - dy / 5);
+      if (!rot && dy < 40) { r(dx - slim, 0, slim * 2, 1, '#00000040'); r(dx - slim + 2, 1, slim * 2 - 4, 1, '#00000040'); }
+      ctx.save();
+      ctx.imageSmoothingEnabled = false; ctx.globalAlpha = alpha;
+      if (dy < 0 && !rot) { ctx.beginPath(); ctx.rect(0, 0, ctx.canvas.width, feet); ctx.clip(); }      // down inside something
+      ctx.translate(cx + Math.round(dx), feet - Math.round(dy));
+      if (rot) { ctx.translate(0, -18); ctx.rotate(rot * Math.PI / 2); ctx.translate(0, 18); }
+      ctx.scale(sx, sy);
+      ctx.drawImage(U.draw(o.who, pose, t, 'calm', o.wear), -20, -38 - U.UP);
+      ctx.restore();
+    }
+    if (front) front(k, t);
+  }
   function someone(ctx, x0, o) {
+    if (o.act === 'skit' && K_.get(o.skit)) { perform(ctx, x0, o); return; }
     const act = o.act || 'idle', t = o.act ? o.t || 0 : o.frame, nap = act === 'sleep' || (!o.act && o.mood === 'sleep'), home = !PL.PLACES[o.place], abed = nap && home && o.items.includes('bed');
     const cx = x0 + Math.round(abed ? 130 + shift(o, 'bed') : o.x), feet = abed ? 65 : 66;
     const lift = act === 'flip' ? [0, 6, 12, 16, 18, 18, 16, 12, 6, 0][Math.min(9, t)] : act === 'cheer' ? [0, 3, 5, 5, 3, 0][t % 6] : act === 'spin' ? 2 : 0;
@@ -307,12 +345,26 @@ window.SpendPixel = (function () {
     };
     const draw = () => { if (w) room(ctx, w, o); };
     const down = () => o.mood === 'faint';
-    const emit = (kind, n = 1, x = o.x, y = 32) => { for (let i = 0; i < n; i++) o.bits.push({ kind, x: x - 2 + (Math.random() - .5) * 22, y: y + (Math.random() - .5) * 10, dx: (Math.random() - .5) * .8, dy: kind === 'crumb' || kind === 'drop' ? .9 : -.9 - Math.random() * .5, left: 12 + Math.random() * 6 }); };
-    const start = (act) => { o.act = act; o.t = 0; };
+    const FALL = { crumb: .9, drop: .9, snow: .7, leaf: .7, feather: .5, bill: .9, red: 1.2, gold: 1.2, blue: 1.2 };
+    const emit = (kind, n = 1, x = o.x, y = 32, spread = 22) => { for (let i = 0; i < n; i++) o.bits.push({ kind, x: x - 2 + (Math.random() - .5) * spread, y: y + (Math.random() - .5) * 10, dx: (Math.random() - .5) * .8, dy: FALL[kind] || -.9 - Math.random() * .5, left: (FALL[kind] ? 20 : 12) + Math.random() * 8 }); };
+    // 'skit:guitar' starts that skit. Anything else is one of the acts above.
+    const start = (act) => { o.t = 0; o.gag = null; o.pokes = 0; if (act.startsWith('skit:')) { o.act = 'skit'; o.skit = act.slice(5); } else o.act = act; };
+    const over = () => { o.act = ''; o.gag = null; o.rest = 16 + Math.random() * 30; };
+    // One tick of a skit, or of what happens when it's poked.
+    function skit() {
+      const s = K_.get(o.skit);
+      if (!s) { over(); return; }
+      const g = o.gag === null ? null : s.poke[o.gag], b = (g || s).bits;
+      const n = g ? ++o.g : ++o.t;
+      if (b && n % b[1] === 1 % b[1]) for (const kind of [].concat(b[0])) emit(kind, 1, o.x + (b[2] || 0), 66 + (b[3] ?? -34), b[4]);
+      if (g && n >= (g.n || 28)) { o.gag = null; if (g.end) over(); } else if (!g && n >= (s.n || 320)) over();
+    }
     const place = () => PL.PLACES[o.place], reach = () => (place() || {}).reach || REACH;
     // Walk somewhere, then do something there.
     const go = (x, then) => { o.goal = Math.max(reach()[0], Math.min(reach()[1], x)); o.next = then || null; if (quiet) { o.x = o.goal; o.goal = null; if (then) start(then); draw(); } else { o.left = o.goal < o.x; start('walk'); } };
     const idle = () => {
+      const next = o.pickSkit && Math.random() < .2 && o.pickSkit();
+      if (next) { go(84, `skit:${next}`); return; }
       const roll = Math.random(), has = (id) => o.items.includes(id);
       if (o.mood === 'sad' || o.mood === 'worried') return roll < .5 ? go(o.x + (Math.random() - .5) * 60) : start(o.mood === 'sad' && roll < .75 ? 'cry' : 'look');
       if (place()) {
@@ -342,7 +394,8 @@ window.SpendPixel = (function () {
         o.t++;
         const gap = o.goal - o.x;
         if (Math.abs(gap) < 2) { o.x = o.goal; const then = o.next; o.next = null; o.goal = null; if (then) start(then); else { o.act = ''; o.rest = 14 + Math.random() * 30; } } else o.x += Math.sign(gap) * 1.6;
-      } else if (o.act) {
+      } else if (o.act === 'skit') skit();
+      else if (o.act) {
         const [n, kind, gapped] = ACTS[o.act] || [20];
         o.t++;
         if (kind && o.t % gapped === 1) emit(kind, 1, o.act === 'water' ? o.x + (o.left ? -18 : 18) : o.x, o.act === 'eat' ? 50 : o.act === 'water' ? 48 : 32);
@@ -355,6 +408,21 @@ window.SpendPixel = (function () {
       // Do something now. Nothing gets them up once they've fainted.
       act(name, bits, n = 4) { if (down()) { emit('spark', 3); draw(); return false; } o.goal = null; o.next = null; start(name); if (bits) emit(bits, n); if (quiet) o.t = 3; draw(); return true; },
       go: (x, then) => { if (!down()) go(x, then); },
+      // Caught in the middle of something, wherever the last one left off.
+      perform(id) { if (down()) return false; o.goal = null; o.next = null; o.x = Math.max(reach()[0], Math.min(reach()[1], 84)); start(`skit:${id}`); if (quiet) o.t = 12; draw(); return true; },
+      settle() { if (quiet && o.act === 'skit' && o.gag !== null) { o.gag = null; draw(); } },
+      get skit() { return o.act === 'skit' ? o.skit : ''; },
+      // Tapped while busy: something happens, and then they carry on. Returns what they say.
+      poke() {
+        const s = o.act === 'skit' && K_.get(o.skit);
+        if (!s) return '';
+        o.gag = o.pokes++ % s.poke.length; o.g = quiet ? 10 : 0;
+        const g = s.poke[o.gag];
+        if (g.pop && !quiet) emit(g.pop[0], g.pop[1], o.x + (g.pop[2] || 0), 66 + (g.pop[3] ?? -34), g.pop[4]);
+        draw();
+        if (quiet) setTimeout(() => { if (live) live.settle(); }, 2600);      // the page may have been redrawn by then
+        return g.say;
+      },
       emit: (...a) => { emit(...a); draw(); },
       // Something in the room, used by whoever lives there.
       use(id) {
@@ -388,6 +456,7 @@ window.SpendPixel = (function () {
         if (!ev.detail && !ev.clientX) return { id: 'who', x: o.x };
         const x = (ev.clientX - b.left) / k - Math.floor((w - RW) / 2), y = (ev.clientY - b.top) / k;
         const there = place(), abed = !there && (o.act === 'sleep' || (!o.act && o.mood === 'sleep')) && o.items.includes('bed');
+        if (!rug && o.act === 'skit' && Math.abs(x - o.x) < 36 && y > 6) return { id: 'who', x };
         if (!rug && Math.abs(x - (abed ? 130 + shift(o, 'bed') : o.x)) < 15 && y > (abed ? 42 : 28)) return { id: 'who', x };
         if (there) {
           for (const [id, { box: [a, c, ww, hh] }] of Object.entries(there.things).reverse()) if (x >= a - 1 && x <= a + ww + 1 && y >= c - 1 && y <= c + hh + 1) return { id, x };
@@ -485,5 +554,5 @@ window.SpendPixel = (function () {
   });
   const scenery = (id, theme) => frame(84, 72, '', (ctx) => { const [c, own] = board(RW, RH); room(own, RW, { frame: 30, place: id, sky: 'day', items: ['books', 'plant', 'rug'], theme }); ctx.drawImage(c, id === 'home' ? -40 : id === 'beach' ? -76 : -42, 0); });
 
-  return { vista, sight, swatch, scenery, movable: (id) => !FIXED.includes(id) && !!BOX[id], within, scene, room, portrait, bust, treat, piece, badge, heart, paint, BIT, BITS, TREAT, TREATS, ACTS: Object.keys(ACTS), CAST: U.CAST, RH, RW };
+  return { someone, vista, sight, swatch, scenery, movable: (id) => !FIXED.includes(id) && !!BOX[id], within, scene, room, portrait, bust, treat, piece, badge, heart, paint, BIT, BITS, TREAT, TREATS, ACTS: Object.keys(ACTS), CAST: U.CAST, RH, RW };
 })();

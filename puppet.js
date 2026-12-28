@@ -332,19 +332,28 @@ window.SpendPuppet = (function () {
   };
 
   const sheets = new Map();
-  // One frame, as a 40×40 canvas with the feet on row 38.
+  // Something round can't lie down, so it sits.
+  const settle = (who, p) => who === 'coin' && p.lying ? Object.assign(p, POSES.sit(), { lying: false, hx: 0, hy: 0, eyes: p.eyes, mouth: p.mouth }) : p;
+  // The coin's arms are on its rim, so its hands go further out.
+  const hands = (who, p) => { if (who !== 'coin') return [p.handL, p.handR]; const out = (h, s) => h[1] > 26 ? [20 + s * 14, h[1] - 6] : [20 + s * Math.max(Math.abs(h[0] - 20), h[1] < 20 ? 13 : 8), h[1]]; return [out(p.handL, -1), out(p.handR, 1)]; };
+  // Where things can be held or worn in a pose given as an object, from the feet up.
+  function joints(who, pose, f) {
+    const p = settle(who, Object.assign(REST(f), pose)), fit = FIT[who] || FIT.fox, [l, r] = hands(who, p), at = ([x, y]) => ({ x: Math.round(x - 20), y: Math.round(y - 38) });
+    return { L: at(l), R: at(r), head: at([20 + p.hx, (who === 'coin' ? 18 + p.hy + (p.by - 28) : fit.y + p.hy) + fit.top]), eyes: at([20 + p.hx + p.look, (who === 'coin' ? 18 + p.hy + (p.by - 28) : fit.y + p.hy) + fit.eye]) };
+  }
+  // One frame, as a 40×40 canvas with the feet on row 38. A pose is a name, or an object of its own.
   function draw(id, pose, f = 0, mood = 'calm', wear = null) {
     const who = CAST[id] ? id : 'fox';
     const base = REST(f), stance = STANCE[mood] || {}, set = (part) => typeof part === 'function' ? part(f) : part;
-    const p = Object.assign(base, pose === 'idle' || pose === 'walk' || pose === 'look' || pose === 'sit' ? set(stance) : null, set(POSES[pose] || POSES.idle));
+    const p = Object.assign(base, pose === 'idle' || pose === 'walk' || pose === 'look' || pose === 'sit' ? set(stance) : null, typeof pose === 'object' ? pose : set(POSES[pose] || POSES.idle));
     if (base.eyes === 'shut' && f % 38 < 2 && pose === 'idle' && mood !== 'sad') p.eyes = 'shut';
-    if (who === 'coin' && p.lying) Object.assign(p, POSES.sit(), { lying: false, hx: 0, eyes: 'shut' });
+    settle(who, p);
     const key = `${wear ? Object.values(wear).join() : ''}${who}${JSON.stringify(p)}${who === 'coin' ? f % 28 : who === 'robot' ? f % 40 : ''}`;
     if (sheets.has(key)) return sheets.get(key);
     if (sheets.size > 500) sheets.clear();
     p.shL = [15.5 + p.hx * .3, p.by - 3]; p.shR = [24.5 + p.hx * .3, p.by - 3];
     if (p.lying) { p.shL = [14, 33]; p.shR = [21, 33]; }
-    if (who === 'coin') { const out = (h, s) => h[1] > 26 ? [20 + s * 14, h[1] - 6] : [20 + s * Math.max(Math.abs(h[0] - 20), h[1] < 20 ? 13 : 8), h[1]]; p.handL = out(p.handL, -1); p.handR = out(p.handR, 1); }
+    if (who === 'coin') { [p.handL, p.handR] = hands(who, p); }
     const F = figure(), fit = FIT[who], on = p.lying ? { head: (wear || {}).head, face: (wear || {}).face } : wear || {};
     const a = { x: 20 + p.hx, y: who === 'coin' ? 18 + p.hy + (p.by - 28) : fit.y + p.hy, by: p.by, look: p.look, wag: p.wag, eyes: p.eyes, w: fit.w, top: fit.top, eye: fit.eye, gap: fit.gap, neck: fit.neck, who, f, p };
     F.dress = (when) => { for (const slot of ['back', 'neck', 'head', 'face']) { const g = WEAR[on[slot]]; if (g && g[when]) g[when](F, a); } };
@@ -356,5 +365,5 @@ window.SpendPuppet = (function () {
     return c;
   }
 
-  return { S, UP, H, GROUND, WEAR: Object.keys(WEAR), K, TEAR, draw, treat: (id) => (CAST[id] || CAST.fox).treat, CAST: Object.keys(CAST), POSES: Object.keys(POSES) };
+  return { pose: (name, f) => POSES[name](f), joints, S, UP, H, GROUND, WEAR: Object.keys(WEAR), K, TEAR, draw, treat: (id) => (CAST[id] || CAST.fox).treat, CAST: Object.keys(CAST), POSES: Object.keys(POSES) };
 })();

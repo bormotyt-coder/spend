@@ -1202,3 +1202,8 @@ li.dragging > .row { transition: none; }
 .typing main { padding-bottom: 10px; }
 .typing #talk-cost { display: none; }
 .typing .toast { bottom: calc(var(--keys, 0px) + 78px); }
+/* Something they said because you tapped them, in place of the usual line. */
+.top.game .hero-message.aside { align-items: center; justify-content: center; }
+.top.game .hero-message.aside .icon { display: none; }
+.top.game .hero-message.aside.pop { animation: aside .3s cubic-bezier(.3, 1.6, .5, 1); }
+@keyframes aside { from { scale: .92 .85; } }
